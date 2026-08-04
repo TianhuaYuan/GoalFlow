@@ -27,3 +27,5 @@ vendor/
 .idea/
 .vscode/
 *.swp
+
+docs/
