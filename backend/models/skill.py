@@ -1,0 +1,58 @@
+"""技能能力：主题/图谱边/掌握度（能力图谱与自适应回灌的基础）。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, JSON, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from core.database import Base
+
+
+class SkillTopic(Base):
+    __tablename__ = "skill_topics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("learning_plans.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(128), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    current_mastery: Mapped[float] = mapped_column(Float, default=0.0)  # 0-1
+    adjust_reason: Mapped[str] = mapped_column(Text, default="")  # M4 回灌时记录原因
+    status: Mapped[str] = mapped_column(String(16), default="learning")  # planned/learning/weak/mastered
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "current_mastery": self.current_mastery,
+            "adjust_reason": self.adjust_reason,
+            "status": self.status,
+        }
+
+
+class SkillGraphEdge(Base):
+    """能力图谱边：source → target（relation=prerequisite/related 等）。"""
+
+    __tablename__ = "skill_graph_edges"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(128), index=True)
+    target: Mapped[str] = mapped_column(String(128), index=True)
+    relation: Mapped[str] = mapped_column(String(32), default="prerequisite")
+
+
+class MasteryScore(Base):
+    """掌握度快照：维度分 + 判定（判卷/费曼评估后写入）。"""
+
+    __tablename__ = "mastery_scores"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic: Mapped[str] = mapped_column(String(128), index=True)
+    score: Mapped[float] = mapped_column(Float, default=0.0)  # 0-1 综合
+    dim_scores: Mapped[dict] = mapped_column(JSON, default=dict)  # 维度明细
+    verdict: Mapped[str] = mapped_column(String(32), default="learning")  # learning/weak/mastered
+    source: Mapped[str] = mapped_column(String(32), default="quiz")  # quiz/feynman/review
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

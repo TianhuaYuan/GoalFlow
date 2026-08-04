@@ -1,0 +1,43 @@
+"""模型注册：导入全部模型类，保证 Base.metadata 完整（供 create_all）。"""
+
+from models.agent import AgentEvent, AgentRun
+from models.blindspot import BlindspotProfile
+from models.conversation import Conversation, Message
+from models.fsrs import FsrsCard, RevisionQueue
+from models.incentive import FocusSession
+from models.material import Material
+from models.policy import CoachPolicy
+from models.profile import Profile
+from models.provider import PROVIDER_PRESETS, LLMProvider
+from models.quiz import QuizAttempt, QuizQuestion
+from models.skill import MasteryScore, SkillGraphEdge, SkillTopic
+from models.target import LearningPlan, LearningTarget, PlanStage, LearningTask
+from models.transfer import TransferAttempt
+from models.usage_record import UsageRecord
+
+__all__ = [
+    "AgentEvent",
+    "AgentRun",
+    "BlindspotProfile",
+    "Conversation",
+    "Message",
+    "FsrsCard",
+    "RevisionQueue",
+    "FocusSession",
+    "Material",
+    "CoachPolicy",
+    "Profile",
+    "LLMProvider",
+    "PROVIDER_PRESETS",
+    "QuizAttempt",
+    "QuizQuestion",
+    "MasteryScore",
+    "SkillGraphEdge",
+    "SkillTopic",
+    "LearningPlan",
+    "LearningTarget",
+    "PlanStage",
+    "LearningTask",
+    "TransferAttempt",
+    "UsageRecord",
+]

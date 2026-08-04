@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+backend/.env
+
+# Node / frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Cortex 本地数据（应通过 CORTEX_DATA_DIR 覆盖到 AppData；此处兜底防止误入库）
+data/
+exports/
+uploads/
+
+# 第三方参考项目（git clone 到 vendor/，带嵌套 .git，不纳入版本控制；可随时重拉）
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,120 @@
+"""统一 LLM 抽象层（Cherry Studio/NextChat 同款思路）。
+
+所有 provider（DeepSeek/OpenAI/通义/Ollama）都是 OpenAI 兼容端点，
+用 AsyncOpenAI 一个 client 覆盖，仅 base_url/api_key/model 不同。
+流式/非流式统一返回，网络错误走 with_retry 分类降级。
+"""
+
+from __future__ import annotations
+
+from typing import Any, AsyncIterator
+
+from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletion
+
+from core.circuit_breaker import CircuitBreaker
+from core.retry import RetryBudget, with_retry
+
+
+class LLMUsage:
+    """token 用量（与 openai 的 usage 解耦，方便测试断言）。"""
+
+    def __init__(self, prompt_tokens: int = 0, completion_tokens: int = 0) -> None:
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+
+    @classmethod
+    def from_usage(cls, usage: Any | None) -> "LLMUsage":
+        if usage is None:
+            return cls()
+        return cls(
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+        )
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    def to_dict(self) -> dict:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
+
+
+class LLMClient:
+    """单个 provider 的对话客户端。
+
+    Args:
+        base_url: OpenAI 兼容端点（如 https://api.deepseek.com/v1）
+        api_key: 用户 BYOK key；Ollama 可传空串
+        model: 模型名
+        timeout: 单次调用超时（秒）
+    """
+
+    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 60.0) -> None:
+        self.model = model
+        # Ollama 不需要 key，传空串时用占位避免 openai 库报错
+        self.client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=api_key or "sk-not-required",
+            timeout=timeout,
+            max_retries=0,  # 重试策略由 with_retry 统一管理
+        )
+        self.budget = RetryBudget(max_retries=2, base_delay=1.0, timeout=timeout)
+        # 每个 provider 独立熔断器：连续失败 5 次进入 OPEN，30s 后试探
+        self.breaker = CircuitBreaker(
+            name=f"llm:{model}", failure_threshold=5, recovery_timeout=30.0
+        )
+
+    async def _create_stream(self, messages: list[dict], temperature: float) -> Any:
+        return await self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=temperature,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+
+    async def _complete(self, messages: list[dict], temperature: float) -> ChatCompletion:
+        return await self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=temperature,
+        )
+
+    async def stream_chat(
+        self, messages: list[dict], temperature: float = 0.7
+    ) -> AsyncIterator[tuple[str | None, LLMUsage | None]]:
+        """流式对话：yield (delta 文本, None)，结束后 yield (None, usage)。"""
+        stream = await with_retry(
+            self._create_stream,
+            messages,
+            temperature=temperature,
+            budget=self.budget,
+            breaker=self.breaker,
+        )
+        usage = LLMUsage()
+        async for chunk in stream:
+            if getattr(chunk, "usage", None) is not None:
+                usage = LLMUsage.from_usage(chunk.usage)
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content
+            if delta:
+                yield delta, None
+        yield None, usage
+
+    async def chat(self, messages: list[dict], temperature: float = 0.3) -> tuple[str, LLMUsage]:
+        """非流式对话（测试连接/简单调用），返回 (content, usage)。"""
+        resp = await with_retry(
+            self._complete,
+            messages,
+            temperature=temperature,
+            budget=self.budget,
+            breaker=self.breaker,
+        )
+        content = resp.choices[0].message.content or ""
+        return content, LLMUsage.from_usage(resp.usage)

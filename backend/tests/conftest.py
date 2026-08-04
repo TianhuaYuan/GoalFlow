@@ -1,0 +1,42 @@
+"""测试夹具：数据目录隔离到临时目录，保证不污染真实 %APPDATA%/CareerCoach。
+
+CORTEX_DATA_DIR 必须在 import app 前设置（core.config 模块级 settings 读取），
+因此放在 conftest 顶层（pytest 保证 conftest 先于测试模块加载）。
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+
+_os_environ_test_dir = tempfile.mkdtemp(prefix="cortex-test-")
+os.environ.setdefault("CORTEX_DATA_DIR", _os_environ_test_dir)
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+
+@pytest.fixture
+async def client():
+    """ASGI 测试客户端：手动触发 lifespan + 每个测试独立空库。
+
+    drop_all + create_all 在 lifespan 之后执行，保证每个测试从空库开始
+    （lifespan 内部 create_all 先建表，再清空重建以隔离数据）。
+    """
+    from main import app
+    from core.database import Base, engine
+
+    async with app.router.lifespan_context(app):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            yield c
+
+
+@pytest.fixture
+def app_data_dir() -> str:
+    """当前测试数据目录（来自环境变量）。"""
+    from core.config import settings
+
+    return str(settings.data_dir)
