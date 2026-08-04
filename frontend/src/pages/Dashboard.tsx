@@ -90,8 +90,16 @@ export default function Dashboard() {
           <div className="card__value">{target?.title ?? '未设定'}</div>
         </div>
         <div className="card">
-          <div className="card__label">累计 token</div>
+          <div className="card__label">
+            累计 token
+            {usage?.alert && <span className="badge badge--warn">预算预警</span>}
+          </div>
           <div className="card__value">{usage ? usage.total_tokens.toLocaleString() : '—'}</div>
+          {usage && usage.budget > 0 && (
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              预算 {usage.budget.toLocaleString()} · 已用 {usage.budget_used_percent}%
+            </div>
+          )}
         </div>
         <div className="card">
           <div className="card__label">学习画像</div>

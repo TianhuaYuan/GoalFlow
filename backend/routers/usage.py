@@ -33,6 +33,7 @@ async def usage_records(
                 "prompt_tokens": r.prompt_tokens,
                 "completion_tokens": r.completion_tokens,
                 "total_tokens": r.total_tokens,
+                "request_id": r.request_id,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in result.scalars()
@@ -42,7 +43,12 @@ async def usage_records(
 
 @router.get("/summary")
 async def usage_summary(db: AsyncSession = Depends(get_db)):
-    """按功能标签汇总：总 token + 各功能占比（用量面板数据源）。"""
+    """按功能标签汇总：总 token + 各功能占比（用量面板数据源）。
+
+    by_model 为 additive 明细字段（兼容既有字段）：按 provider+model 分组，
+    展示各模型 token 消耗——设计自 lobe-chat UsageCounter.accumulateLLM 的
+    byModel 分模型记账（record_usage 已带 model 维度）。
+    """
     rows = (
         await db.execute(
             select(
@@ -70,6 +76,34 @@ async def usage_summary(db: AsyncSession = Depends(get_db)):
     for item in items:
         item["percentage"] = round(item["total_tokens"] / total * 100, 1) if total else 0.0
 
+    # by_model（additive）：按 provider+model 分组，token 消耗多的在前
+    model_rows = (
+        await db.execute(
+            select(
+                UsageRecord.provider,
+                UsageRecord.model,
+                func.sum(UsageRecord.prompt_tokens),
+                func.sum(UsageRecord.completion_tokens),
+                func.count(UsageRecord.id),
+            )
+            .group_by(UsageRecord.provider, UsageRecord.model)
+            .order_by(func.sum(UsageRecord.prompt_tokens).desc())
+        )
+    ).all()
+    model_items = []
+    for provider, model, pt, ct, cnt in model_rows:
+        model_items.append(
+            {
+                "provider": provider,
+                "model": model or "(未标注)",
+                "prompt_tokens": int(pt or 0),
+                "completion_tokens": int(ct or 0),
+                "total_tokens": int((pt or 0) + (ct or 0)),
+                "calls": int(cnt or 0),
+                "percentage": round(int((pt or 0) + (ct or 0)) / total * 100, 1) if total else 0.0,
+            }
+        )
+
     budget = settings.token_budget
     return {
         "total_tokens": total,
@@ -77,4 +111,5 @@ async def usage_summary(db: AsyncSession = Depends(get_db)):
         "budget_used_percent": round(total / budget * 100, 1) if budget else 0.0,
         "alert": bool(budget and total >= budget * 0.8),  # 达 80% 预算预警
         "by_feature": items,
+        "by_model": model_items,
     }

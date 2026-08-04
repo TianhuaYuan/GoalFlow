@@ -233,3 +233,126 @@ async def get_plan_tree(db: AsyncSession, plan_id: int) -> dict:
         "created_at": plan.created_at.isoformat() if plan.created_at else None,
         "stages": stage_tree,
     }
+
+
+def _week_key(iso_date: str | None) -> str:
+    """任务所在周键（ISO 周），用于"周计划"维度对比；无日期归"未排期"。"""
+    if not iso_date:
+        return "未排期"
+    try:
+        year, week, _ = date.fromisoformat(iso_date).isocalendar()
+        return f"{year}-W{week}"
+    except ValueError:
+        return iso_date
+
+
+def _week_buckets(tree: dict | None) -> dict[str, int]:
+    """计划树任务按周分桶（每周任务数），"周计划"维度的对比基础。"""
+    buckets: dict[str, int] = {}
+    for stage in (tree or {}).get("stages", []):
+        for task in stage.get("tasks", []):
+            wk = _week_key(task.get("scheduled_date"))
+            buckets[wk] = buckets.get(wk, 0) + 1
+    return buckets
+
+
+def _diff_summary(route: bool, weekly: bool, tasks: bool) -> str:
+    if not (route or weekly or tasks):
+        return "与上一版计划一致，无实质变更"
+    parts = []
+    if route:
+        parts.append("路线")
+    if weekly:
+        parts.append("周计划")
+    if tasks:
+        parts.append("任务")
+    return "、".join(parts) + "有变更"
+
+
+def _diff_trees(prev: dict | None, curr: dict) -> dict:
+    """对比两版计划树，产出三处门控维度（路线/周计划/任务）的变更 diff。
+
+    无 prev（首次审批）时视为全新增。纯函数，便于测试。
+    """
+    prev_stages = {s["title"]: s for s in (prev or {}).get("stages", [])}
+    curr_stages = {s["title"]: s for s in curr.get("stages", [])}
+
+    added_stages = [t for t in curr_stages if t not in prev_stages]
+    removed_stages = [t for t in prev_stages if t not in curr_stages]
+    route_changed = bool(added_stages or removed_stages)
+
+    def _task_key(stage_title: str, task: dict) -> tuple:
+        return (stage_title, task.get("title", ""), task.get("task_type", ""))
+
+    prev_tasks = {_task_key(s, t): t for s, st in prev_stages.items() for t in st.get("tasks", [])}
+    curr_tasks = {_task_key(s, t): t for s, st in curr_stages.items() for t in st.get("tasks", [])}
+    added_tasks = [k[1] for k in curr_tasks if k not in prev_tasks]
+    removed_tasks = [k[1] for k in prev_tasks if k not in curr_tasks]
+    changed_tasks = [
+        k[1]
+        for k, t in curr_tasks.items()
+        if k in prev_tasks
+        and (
+            t.get("description", "") != prev_tasks[k].get("description", "")
+            or t.get("status", "") != prev_tasks[k].get("status", "")
+        )
+    ]
+    tasks_changed = bool(added_tasks or removed_tasks or changed_tasks)
+
+    prev_weeks = _week_buckets(prev)
+    curr_weeks = _week_buckets(curr)
+    added_weeks = [w for w in curr_weeks if w not in prev_weeks]
+    removed_weeks = [w for w in prev_weeks if w not in curr_weeks]
+    changed_weeks = [w for w in curr_weeks if w in prev_weeks and curr_weeks[w] != prev_weeks[w]]
+    weekly_changed = bool(added_weeks or removed_weeks or changed_weeks)
+
+    return {
+        "route": {
+            "changed": route_changed,
+            "added_stages": added_stages,
+            "removed_stages": removed_stages,
+            "summary": (
+                f"路线新增阶段 {len(added_stages)} 个、移除 {len(removed_stages)} 个"
+                if route_changed
+                else "路线无变化"
+            ),
+        },
+        "weekly_plan": {
+            "changed": weekly_changed,
+            "added_weeks": sorted(added_weeks),
+            "removed_weeks": sorted(removed_weeks),
+            "changed_weeks": sorted(changed_weeks),
+            "summary": (
+                f"周计划变化 {len(added_weeks) + len(changed_weeks)} 处" if weekly_changed else "周计划无变化"
+            ),
+        },
+        "tasks": {
+            "changed": tasks_changed,
+            "added": len(added_tasks),
+            "removed": len(removed_tasks),
+            "changed_titles": changed_tasks,
+            "summary": (
+                f"任务新增 {len(added_tasks)}、移除 {len(removed_tasks)}、修改 {len(changed_tasks)}"
+                if tasks_changed
+                else "任务无变化"
+            ),
+        },
+        "summary": _diff_summary(route_changed, weekly_changed, tasks_changed),
+    }
+
+
+async def plan_diff(db: AsyncSession, current_plan: LearningPlan) -> dict:
+    """审批时计算当前 draft 计划 vs 同一目标上一版计划（active 优先）的 diff。
+
+    无上一版（首次审批）时视为全新增。返回 {route, weekly_plan, tasks, summary}。
+    """
+    candidates_result = await db.execute(
+        select(LearningPlan)
+        .where(LearningPlan.target_id == current_plan.target_id, LearningPlan.id != current_plan.id)
+        .order_by(LearningPlan.created_at.desc())
+    )
+    candidates = list(candidates_result.scalars())
+    prev_plan = next((p for p in candidates if p.status == "active"), candidates[0] if candidates else None)
+    prev_tree = await get_plan_tree(db, prev_plan.id) if prev_plan is not None else None
+    curr_tree = await get_plan_tree(db, current_plan.id)
+    return _diff_trees(prev_tree, curr_tree)

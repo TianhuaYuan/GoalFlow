@@ -60,3 +60,55 @@ async def test_mri_confirm_existing_profile(client):
     assert profile["status"] == "confirmed"
     assert profile["severity"] >= 2
     assert len(profile["evidence"]) >= 2
+
+
+async def test_mri_cross_concept_clustering_pure():
+    """跨概念聚类（纯函数）：同一缺口出现在多个主题 → cross_concept 模式。"""
+    from models.quiz import QuizAttempt, QuizQuestion
+    from services.mri import GappedAttempt, cluster_cross_concept
+
+    classified = [
+        GappedAttempt(
+            QuizAttempt(question_id=1, topic=topic, user_answer="X", score=0.0),
+            QuizQuestion(topic=topic, question="?", answer="A"),
+            "boundary_blur",
+            "分不清适用边界",
+        )
+        for topic in ("FastAPI", "LangGraph", "SQLAlchemy")
+    ]
+    clusters = cluster_cross_concept(classified)
+
+    bb = next(c for c in clusters if c["gap_type"] == "boundary_blur")
+    assert bb["cross_concept"] is True
+    assert bb["topic_count"] == 3
+    assert bb["evidence_count"] == 3
+    assert set(bb["topics"]) == {"FastAPI", "LangGraph", "SQLAlchemy"}
+    assert bb["topic_evidence_counts"] == {
+        "FastAPI": 1,
+        "LangGraph": 1,
+        "SQLAlchemy": 1,
+    }
+    assert bb["severity"] == 3  # 证据数 ≥3
+
+
+async def test_mri_cross_concept_clustering_endpoint(client):
+    """跨主题答错 → analyze 落库 → 认知模式端点读出跨概念模式。"""
+    for topic in ("FastAPI", "LangGraph", "SQLAlchemy"):
+        await _make_wrong(client, topic)
+    await client.post("/api/blindspots/analyze")
+
+    body = (await client.get("/api/skills/cognitive-patterns")).json()
+    patterns = body["patterns"]
+    assert isinstance(patterns, list)
+    assert len(patterns) >= 1
+    # fallback 归到 mechanism_blackbox，且跨了 ≥2 个主题
+    bb = next(p for p in patterns if p["gap_type"] == "mechanism_blackbox")
+    assert bb["cross_concept"] is True
+    assert len(bb["topics"]) >= 2
+    assert bb["evidence_count"] >= 2
+
+
+async def test_mri_cross_concept_clustering_empty(client):
+    """没有盲区画像时，认知模式端点返回空列表。"""
+    body = (await client.get("/api/skills/cognitive-patterns")).json()
+    assert body["patterns"] == []

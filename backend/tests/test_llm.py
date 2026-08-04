@@ -45,8 +45,10 @@ async def test_list_and_get_provider(client):
     listed = next(p for p in listing["providers"] if p["id"] == pid)
     assert "api_key" not in listed
 
+    # 详情同样打码：接口只回 masked_api_key，明文只在服务端（cherry-studio 设计）
     detail = (await client.get(f"/api/llm/providers/{pid}")).json()
-    assert detail["api_key"] == "sk-test-123"
+    assert detail["masked_api_key"] == "sk-t…-123"
+    assert "api_key" not in detail
 
 
 async def test_active_is_single_choice(client):

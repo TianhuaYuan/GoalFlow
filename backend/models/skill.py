@@ -20,6 +20,12 @@ class SkillTopic(Base):
     current_mastery: Mapped[float] = mapped_column(Float, default=0.0)  # 0-1
     adjust_reason: Mapped[str] = mapped_column(Text, default="")  # M4 回灌时记录原因
     status: Mapped[str] = mapped_column(String(16), default="learning")  # planned/learning/weak/mastered
+    # BKT（贝叶斯知识追踪）参数，None 表示用默认值（见 services/bkt.py）。
+    # 首次自适应回灌后写入，后续读回做技能级参数持久化。
+    p_learn: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_forget: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_slip: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_guess: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     def to_dict(self) -> dict:

@@ -5,12 +5,20 @@ SSE 事件协议：
 - token: 增量文本 {delta}
 - done: 结束 {message_id, content, usage}
 - error: 失败 {message}
+所有事件统一携带 {seq, ts, epoch}（ts/seq/epoch reducer）：seq 单调递增、
+ts ISO 时间戳、epoch 本次流式连接代（连接开始生成），前端据此重组乱序/去重。
+
+上下文组装（AnythingLLM/Cline 参考）：system 注入顺序固定为
+画像（pinned）→ 薄弱点 → 知识库向量 → 历史引用源回填（fillSourceWindow）；
+历史压缩切分只在 turn 边界（cherry-studio janitor groupIntoTurns），不拆散工具对。
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import uuid
+from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends
@@ -25,8 +33,15 @@ from models.conversation import Conversation, Message
 from models.provider import LLMProvider
 from models.skill import SkillTopic
 from schemas.chat import ChatRequest, ConversationCreate
-from services.conversation_compressor import compress_history
-from services.llm.client import LLMClient
+from services.conversation_compressor import (
+    DEFAULT_CONTEXT_WINDOW,
+    allocate_budget,
+    compress_history,
+    slice_recent_turns,
+    trim_history,
+    trim_to_budget,
+)
+from services.llm.client import LLMClient, parse_model_provider
 from services.llm.usage import record_usage
 from services.profile import get_or_create_profile
 from services.rag.index import search
@@ -54,10 +69,57 @@ _ERROR_HINT = {
 }
 
 
-async def _build_system_prompt(db: AsyncSession, user_message: str) -> str:
-    """有上下文问答：注入画像（pinned）+ 薄弱点 + 知识库向量检索。
+def fill_source_window(
+    user_message: str,
+    history: list | None = None,
+    n_docs: int = 3,
+    current_results: list[dict] | None = None,
+) -> list[dict]:
+    """历史引用源回填（移植自 anything-llm fillSourceWindow）。
+
+    当前消息向量检索不足 n_docs 个片段时，用历史消息内容反向检索知识库，
+    把历史中被引用的源文档片段回填进上下文窗口，去重（按 doc id）。
+    只返回需回填的新片段（不含 current_results，避免与"相关学习资料"段重复注入）。
+
+    失败安全：检索不到或任何一步异常都返回空列表，不影响对话。
+    history 元素可为 dict（role/content）或 ORM Message 对象。
+    """
+    try:
+        current = current_results if current_results is not None else search(user_message, k=n_docs)
+        if not history or len(current) >= n_docs:
+            return []
+        seen = {r["id"] for r in current}
+        backfill: list[dict] = []
+        budget = n_docs - len(current)
+        for msg in reversed(history):
+            if len(backfill) >= budget:
+                break
+            content = msg.get("content") if isinstance(msg, dict) else getattr(msg, "content", "")
+            if not content or not content.strip():
+                continue
+            for hit in search(content[:200], k=budget):
+                if len(backfill) >= budget:
+                    break
+                if hit["id"] in seen:
+                    continue
+                seen.add(hit["id"])
+                backfill.append(hit)
+        return backfill
+    except Exception as e:  # noqa: BLE001
+        logger.warning("历史引用源回填失败: %s", e)
+        return []
+
+
+async def _build_system_prompt(
+    db: AsyncSession,
+    user_message: str,
+    history: list | None = None,
+) -> str:
+    """有上下文问答：注入画像（pinned）+ 薄弱点 + 知识库向量 + 历史引用源回填。
 
     借鉴 AnythingLLM/Cline 的上下文组装顺序：固定画像 → 向量检索 → 历史。
+    注入顺序固定：画像 → 薄弱点 → 知识库向量（相关学习资料）→ 历史引用源
+    （fill_source_window 回填的历史中被引用片段）。
     """
     prompt = SYSTEM_PROMPT
     parts: list[str] = []
@@ -82,6 +144,7 @@ async def _build_system_prompt(db: AsyncSession, user_message: str) -> str:
         logger.warning("注入薄弱点失败: %s", e)
 
     # 3. 知识库向量检索（基于本次用户消息）
+    results: list[dict] = []
     try:
         results = search(user_message, k=3)
         if results:
@@ -89,6 +152,15 @@ async def _build_system_prompt(db: AsyncSession, user_message: str) -> str:
             parts.append(f"相关学习资料：\n{chunks}")
     except Exception as e:  # noqa: BLE001
         logger.warning("注入知识库失败: %s", e)
+
+    # 4. 历史引用源回填（anything-llm fillSourceWindow）：历史中被引用的源片段
+    try:
+        backfill = fill_source_window(user_message, history=history, current_results=results)
+        if backfill:
+            chunks = "\n".join(f"[{r['title']}] {r['content'][:200]}" for r in backfill)
+            parts.append(f"历史引用源：\n{chunks}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("注入历史引用源失败: %s", e)
 
     if parts:
         prompt += "\n\n--- 用户上下文 ---\n" + "\n".join(parts)
@@ -101,6 +173,43 @@ async def _get_active_provider(db: AsyncSession) -> LLMProvider:
     if provider is None:
         raise AppError("尚未配置可用的 LLM Provider，请先到设置页完成配置", status_code=400, error_code="provider_not_configured")
     return provider
+
+
+async def _find_provider(db: AsyncSession, ref: str) -> LLMProvider | None:
+    """按 数字 id / name / provider_type 解析 provider 引用（复合 key 用）。"""
+    if ref.isdigit():
+        p = await db.get(LLMProvider, int(ref))
+        if p is not None:
+            return p
+    result = await db.execute(
+        select(LLMProvider).where(
+            (LLMProvider.name == ref) | (LLMProvider.provider_type == ref)
+        )
+    )
+    return result.scalars().first()
+
+
+async def _resolve_provider(db: AsyncSession, model_ref: str | None) -> tuple[LLMProvider, str]:
+    """解析模型引用 → (provider, 实际模型名)。
+
+    支持 model@providerId 复合 key（移植自 NextChat getModelProvider）：
+    - 带 '@' 且 providerId 可解析时，用该 provider（不依赖 is_active 单选），
+      实际模型名取复合 key 的 model 部分；
+    - 无复合 key 或 providerId 解析不到时回退现有单选逻辑（is_active 唯一 provider）。
+    """
+    if model_ref:
+        model_name, provider_ref = parse_model_provider(model_ref)
+        if provider_ref:
+            provider = await _find_provider(db, provider_ref)
+            if provider is None:
+                raise AppError(
+                    f"未找到 providerId={provider_ref} 对应的 Provider",
+                    status_code=400,
+                    error_code="provider_not_found",
+                )
+            return provider, model_name
+    provider = await _get_active_provider(db)
+    return provider, provider.model
 
 
 def _sse(data: dict) -> str:
@@ -186,14 +295,18 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
     if conv is None:
         raise NotFoundError("会话不存在")
 
-    provider = await _get_active_provider(db)
+    # 模型引用解析：支持 "model@providerId" 复合 key，缺省回退激活 provider
+    provider, model_name = await _resolve_provider(db, body.model)
 
     # 提前创建 LLM 客户端（上下文压缩也用它）
     client = LLMClient(
         base_url=provider.base_url,
         api_key=provider.api_key,
-        model=provider.model,
+        model=model_name,
     )
+
+    # 本次请求唯一 id：供 usage 幂等去重（重试/重放同 id 不重复记账）
+    request_id = uuid.uuid4().hex
 
     # 1. 保存用户消息
     user_msg = Message(conversation_id=conversation_id, role="user", content=body.content)
@@ -212,22 +325,41 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
     history = list(reversed(list(hist_result.scalars())))
     # 去掉刚插入的 user 消息，避免重复
     history = [m for m in history if m.id != user_message_id]
-    system_prompt = await _build_system_prompt(db, body.content)
+    system_prompt = await _build_system_prompt(db, body.content, history)
     hist_dicts = [{"role": m.role, "content": m.content} for m in history]
 
     # 上下文压缩（AnythingLLM/Cline 参考）：历史超限 → 早期摘要化，只保留最近
+    # 切分只在 turn 边界（cherry-studio janitor groupIntoTurns），不拆散工具对/问答对
     summary = await compress_history(hist_dicts, client)
     if summary:
         system_prompt += f"\n\n{summary}"
-        from services.conversation_compressor import COMPRESS_KEEP
+        hist_dicts = slice_recent_turns(hist_dicts)
 
-        hist_dicts = hist_dicts[-COMPRESS_KEEP:]
+    # 15/15/70 token 预算压缩（anything-llm cannonball）：system/history/user 分桶
+    # system 15% / history 15% / user（当前问题）70%；超预算从中间双向删、优先保留最近
+    system_budget, history_budget, user_budget = allocate_budget(DEFAULT_CONTEXT_WINDOW)
+    system_prompt = trim_to_budget(system_prompt, system_budget)
+    hist_dicts = trim_history(hist_dicts, history_budget)
+    user_content = trim_to_budget(body.content, user_budget)
 
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(hist_dicts)
-    messages.append({"role": "user", "content": body.content})
+    messages.append({"role": "user", "content": user_content})
 
     async def event_stream() -> AsyncIterator[str]:
+        # 本次流式连接的代（epoch）与单调 seq：前端据此重组乱序/去重。
+        # 所有 _sse 事件统一注入 {seq, ts, epoch}，原事件 type 与 payload 字段不变。
+        epoch = uuid.uuid4().hex
+        seq = 0
+
+        def emit(evt: dict) -> str:
+            nonlocal seq
+            evt["seq"] = seq
+            evt["ts"] = datetime.now(timezone.utc).isoformat()
+            evt["epoch"] = epoch
+            seq += 1
+            return _sse(evt)
+
         # 提前创建 assistant 占位记录
         assistant_msg = Message(conversation_id=conversation_id, role="assistant", content="")
         db.add(assistant_msg)
@@ -235,7 +367,7 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
         await db.refresh(assistant_msg)
         assistant_message_id = assistant_msg.id
 
-        yield _sse(
+        yield emit(
             {
                 "type": "message_start",
                 "conversation_id": conversation_id,
@@ -249,7 +381,7 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
             async for delta, chunk_usage in client.stream_chat(messages):
                 if delta is not None:
                     parts.append(delta)
-                    yield _sse({"type": "token", "delta": delta})
+                    yield emit({"type": "token", "delta": delta})
                 if chunk_usage is not None:
                     usage = chunk_usage
         except Exception as e:  # noqa: BLE001
@@ -259,14 +391,14 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
             # 错误分类（Cline 分层错误设计）：error_type 供前端渲染专项提示
             error_type = classify_error(e).value
             hint = _ERROR_HINT.get(error_type, "生成失败")
-            yield _sse({"type": "error", "error_type": error_type, "message": f"{hint}：{e}"})
+            yield emit({"type": "error", "error_type": error_type, "message": f"{hint}：{e}"})
             return
 
         content = "".join(parts)
         assistant_msg.content = content
         await db.commit()
 
-        # 记录 token 用量（按功能标签 feature=对话）
+        # 记录 token 用量（按功能标签 feature=对话；request_id 幂等去重）
         prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
         if prompt_tokens or completion_tokens:
@@ -275,14 +407,15 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
                     db,
                     feature="对话",
                     provider=provider.provider_type,
-                    model=provider.model,
+                    model=model_name,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
+                    request_id=request_id,
                 )
             except Exception as e:  # noqa: BLE001
                 logger.warning("记录用量失败: %s", e)
 
-        yield _sse(
+        yield emit(
             {
                 "type": "done",
                 "message_id": assistant_message_id,

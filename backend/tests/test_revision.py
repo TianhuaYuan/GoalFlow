@@ -52,6 +52,82 @@ async def test_review_again_keeps_due_soon(client):
     assert due <= now + datetime.timedelta(minutes=1)
 
 
+async def test_due_cards_include_retrievability(client):
+    """复习列表每卡带可提取率 R：新卡=0.0，且新增字段不破坏既有字段。"""
+    gen = (await client.post("/api/quiz/generate", json={"topic": "Retriev", "count": 2})).json()["questions"]
+    choice = next(q for q in gen if q["options"])
+    await client.post("/api/quiz/attempts", json={"question_id": choice["id"], "user_answer": "Z"})
+
+    due = (await client.get("/api/revision/due")).json()["cards"]
+    assert due, "应至少有一张到期卡"
+    card = due[0]
+    assert "retrievability" in card
+    assert 0.0 <= card["retrievability"] <= 1.0
+    # 兼容：既有字段仍在
+    assert card["topic"] and card["question"] and "due_date" in card
+
+
+async def test_review_response_includes_retrievability(client):
+    """复习打分后返回卡带 R≈1（刚复习完）。"""
+    gen = (await client.post("/api/quiz/generate", json={"topic": "RAfter", "count": 2})).json()["questions"]
+    choice = next(q for q in gen if q["options"])
+    await client.post("/api/quiz/attempts", json={"question_id": choice["id"], "user_answer": "Z"})
+
+    card_id = (await client.get("/api/revision/due")).json()["cards"][0]["id"]
+    body = (await client.post(f"/api/revision/{card_id}/review", json={"rating": 3})).json()
+    card = body["card"]
+    assert card["retrievability"] >= 0.99  # 刚复习完，elapsed=0 → R≈1
+
+
+async def test_reschedule_card_replays_logs(client):
+    """用历史 ReviewLog 重放重建 due（旧算法迁移）：3 次 Good → 进入 Review 且 due 在末次复习后。"""
+    from datetime import datetime, timedelta, timezone
+
+    from core.database import AsyncSessionLocal
+    from services.fsrs_service import create_card, reschedule_card
+
+    base = datetime.now(timezone.utc).replace(tzinfo=None)
+    logs = [
+        {"rating": 3, "review_datetime": (base - timedelta(days=21)).isoformat()},
+        {"rating": 3, "review_datetime": (base - timedelta(days=14)).isoformat()},
+        {"rating": 3, "review_datetime": (base - timedelta(days=7)).isoformat()},
+    ]
+    async with AsyncSessionLocal() as db:
+        card = await create_card(db, topic="迁移", question="q", answer="a")
+        rescheduled = await reschedule_card(db, card.id, logs)
+        assert rescheduled.state == 2  # Review
+        assert rescheduled.stability > 0
+        assert rescheduled.due_date > rescheduled.last_review  # due 在末次复习之后
+        # 未提供日志的卡保持原样
+        untouched = await create_card(db, topic="迁移", question="q2")
+        assert untouched.state == 0
+
+
+async def test_reschedule_cards_batch(client):
+    """批量迁移：按 topic 过滤 + logs_map 重放，返回汇总计数，过滤外卡片不受影响。"""
+    from datetime import datetime, timedelta, timezone
+
+    from core.database import AsyncSessionLocal
+    from models.fsrs import FsrsCard
+    from services.fsrs_service import create_card, reschedule_cards
+    from sqlalchemy import select
+
+    base = datetime.now(timezone.utc).replace(tzinfo=None)
+    logs = [
+        {"rating": 3, "review_datetime": (base - timedelta(days=14)).isoformat()},
+        {"rating": 3, "review_datetime": (base - timedelta(days=7)).isoformat()},
+    ]
+    async with AsyncSessionLocal() as db:
+        a = await create_card(db, topic="迁移", question="q1")
+        b = await create_card(db, topic="迁移", question="q2")
+        await create_card(db, topic="其他", question="q3")  # topic 过滤外
+        result = await reschedule_cards(db, topic="迁移", logs_map={a.id: logs, b.id: logs})
+        assert result == {"total": 2, "rescheduled": 2, "skipped": 0}
+
+        other = (await db.execute(select(FsrsCard).where(FsrsCard.topic == "其他"))).scalar_one()
+        assert other.state == 0  # 过滤外未动
+
+
 async def test_feynman_evaluate_fallback(client):
     """无 LLM 时费曼评估走中性 fallback，仍返回评估结果。"""
     resp = await client.post(

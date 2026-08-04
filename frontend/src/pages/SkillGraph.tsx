@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Background, Controls, ReactFlow, type Edge, type Node } from '@xyflow/react'
+import dagre from 'dagre'
+import {
+  Background,
+  Controls,
+  Handle,
+  MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  type Edge,
+  type Node,
+  type NodeProps,
+  type NodeTypes,
+} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from '../api'
 
@@ -21,6 +34,40 @@ const STATUS_COLOR: Record<string, string> = {
   learning: '#2563eb',
   planned: '#888',
 }
+
+/* 节点估算尺寸（dagre 分层布局需要） */
+const NODE_W = 160
+const NODE_H = 64
+
+/* interface 不满足 xyflow Node 的 Record<string, unknown> 约束，用 type 别名（可获得隐式索引签名） */
+type SkillNodeData = {
+  label: string
+  mastery: number
+  status: string
+}
+
+type SkillNodeType = Node<SkillNodeData, 'skill'>
+
+/* 自定义 node：主题名 + mastery 进度条（复用 .progress__bar）+ status 色环 */
+function SkillNode({ data }: NodeProps<SkillNodeType>) {
+  const color = STATUS_COLOR[data.status] ?? '#888'
+  return (
+    <div className="skill-node" style={{ borderColor: color }}>
+      <Handle type="target" position={Position.Top} style={{ background: color }} />
+      <div className="skill-node__title">{data.label}</div>
+      <div className="progress__bar skill-node__bar">
+        <div className="progress__fill" style={{ width: `${data.mastery}%` }} />
+      </div>
+      <div className="skill-node__meta">
+        <span className="skill-node__status" style={{ background: color }} />
+        {data.mastery}% · {data.status}
+      </div>
+      <Handle type="source" position={Position.Bottom} style={{ background: color }} />
+    </div>
+  )
+}
+
+const nodeTypes: NodeTypes = { skill: SkillNode }
 
 export default function SkillGraph() {
   const [nodes, setNodes] = useState<GNode[]>([])
@@ -49,23 +96,30 @@ export default function SkillGraph() {
     }
   }
 
-  const rfNodes: Node[] = useMemo(() => {
-    const cols = 4
-    return nodes.map((n, i) => ({
-      id: n.id,
-      position: { x: (i % cols) * 220, y: Math.floor(i / cols) * 110 },
-      data: { label: `${n.label}\n${n.mastery}%` },
-      style: {
-        border: `2px solid ${STATUS_COLOR[n.status] ?? '#888'}`,
-        borderRadius: 10,
-        padding: 8,
-        background: 'rgba(255,255,255,0.06)',
-        color: 'inherit',
-        fontSize: 13,
-        width: 170,
-      },
-    }))
-  }, [nodes])
+  /* dagre 分层布局（rankdir="TB"）：边为 prerequisite 方向，自上层指向下层 */
+  const rfNodes: SkillNodeType[] = useMemo(() => {
+    if (nodes.length === 0) return []
+    const g = new dagre.graphlib.Graph()
+    g.setGraph({ rankdir: 'TB', nodesep: 24, ranksep: 44, marginx: 16, marginy: 16 })
+    g.setDefaultEdgeLabel(() => ({}))
+    const idByName = new Map(nodes.map((n) => [n.label, n.id]))
+    nodes.forEach((n) => g.setNode(n.id, { width: NODE_W, height: NODE_H }))
+    edges.forEach((e) => {
+      const s = idByName.get(e.source)
+      const t = idByName.get(e.target)
+      if (s && t) g.setEdge(s, t)
+    })
+    dagre.layout(g)
+    return nodes.map((n) => {
+      const p = g.node(n.id)
+      return {
+        id: n.id,
+        type: 'skill' as const,
+        position: { x: p.x - NODE_W / 2, y: p.y - NODE_H / 2 },
+        data: { label: n.label, mastery: Math.round(n.mastery), status: n.status },
+      }
+    })
+  }, [nodes, edges])
 
   const rfEdges: Edge[] = useMemo(() => {
     const idByName = new Map(nodes.map((n) => [n.label, n.id]))
@@ -76,7 +130,8 @@ export default function SkillGraph() {
         source: idByName.get(e.source)!,
         target: idByName.get(e.target)!,
         label: e.relation === 'prerequisite' ? '前置' : e.relation,
-        style: { stroke: '#888' },
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+        style: { stroke: e.relation === 'prerequisite' ? 'var(--primary)' : '#888' },
       }))
   }, [nodes, edges])
 
@@ -94,10 +149,15 @@ export default function SkillGraph() {
           <div className="muted">图谱为空。点击"从计划播种"从你的学习计划生成主题与依赖关系。</div>
         </div>
       ) : (
-        <div className="card" style={{ height: 480 }}>
-          <ReactFlow nodes={rfNodes} edges={rfEdges} fitView>
+        <div className="card" style={{ height: 520 }}>
+          <ReactFlow nodes={rfNodes} edges={rfEdges} fitView nodeTypes={nodeTypes}>
             <Background gap={16} />
             <Controls />
+            <MiniMap<SkillNodeType>
+              pannable
+              nodeColor={(n) => STATUS_COLOR[n.data.status] ?? '#888'}
+              nodeStrokeWidth={0}
+            />
           </ReactFlow>
         </div>
       )}

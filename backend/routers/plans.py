@@ -14,7 +14,7 @@ from models.provider import LLMProvider
 from models.target import LearningPlan, LearningTarget
 from schemas.plan import PlanGenerate
 from services.llm.client import LLMClient
-from services.plan_generator import generate_plan, get_plan_tree
+from services.plan_generator import generate_plan, get_plan_tree, plan_diff
 from services.research import research_topic
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ async def research(body: PlanGenerate, db: AsyncSession = Depends(get_db)):
         llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
 
     data = await research_topic(target.title, llm_client)
-    return {"research": data, "used_llm": llm_client is not None}
+    return {"research": data, "used_llm": llm_client is not None, "used_web": bool(data.get("sources"))}
 
 
 @router.post("/generate")
@@ -92,14 +92,21 @@ async def create_plan(body: PlanGenerate, db: AsyncSession = Depends(get_db)):
 
 @router.post("/{plan_id}/approve")
 async def approve_plan(plan_id: int, db: AsyncSession = Depends(get_db)):
-    """人类在环审批：路线/任务三门控之一，审批后计划生效。"""
+    """人类在环审批：路线/周计划/任务三门控之一，审批后计划生效。
+
+    审批时对比当前 draft 计划与同一目标上一版计划，返回三处门控维度的变更 diff；
+    保持原 draft→active 语义兼容（不重构审批状态机）。
+    """
     plan = await db.get(LearningPlan, plan_id)
     if plan is None:
         raise NotFoundError("计划不存在")
+
+    diff = await plan_diff(db, plan)
     plan.status = "active"
     await db.commit()
     await db.refresh(plan)
-    return {"ok": True, "id": plan.id, "status": plan.status}
+    logger.info("计划 %s 审批通过（draft→active），diff 摘要: %s", plan.id, diff["summary"])
+    return {"ok": True, "id": plan.id, "status": plan.status, "diff": diff}
 
 
 @router.delete("/{plan_id}")

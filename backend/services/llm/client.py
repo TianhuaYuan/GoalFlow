@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, AsyncIterator
 
 from openai import AsyncOpenAI
@@ -14,6 +15,25 @@ from openai.types.chat import ChatCompletion
 
 from core.circuit_breaker import CircuitBreaker
 from core.retry import RetryBudget, with_retry
+
+# 移植自 NextChat getModelProvider：`split(/@(?!.*@)/)` 按最后一个 @ 切分
+_MODEL_PROVIDER_SPLIT_RE = re.compile(r"@(?!.*@)")
+
+
+def parse_model_provider(model_with_provider: str) -> tuple[str, str | None]:
+    """解析 model@providerId 复合 key（移植自 NextChat app/utils/model.ts getModelProvider）。
+
+    按最后一个 `@` 切分（`split(/@(?!.*@)/)`）：
+    - `"gpt-4@OpenAi"` → ("gpt-4", "OpenAi")
+    - `"claude-3-5-sonnet@20240620@Google"` → ("claude-3-5-sonnet@20240620", "Google")
+    - `"deepseek-v4"`（无 @）→ ("deepseek-v4", None)
+
+    返回 (model, provider_id | None)；provider 部分为空串时按 None 处理。
+    """
+    parts = _MODEL_PROVIDER_SPLIT_RE.split(model_with_provider, maxsplit=1)
+    model = parts[0]
+    provider = parts[1] if len(parts) > 1 and parts[1] else None
+    return model, provider
 
 
 class LLMUsage:

@@ -41,9 +41,12 @@ def _zip_dir(src: Path, zip_path: Path) -> Path:
 
 
 @router.post("/obsidian")
-async def export_obsidian(db: AsyncSession = Depends(get_db)):
-    """生成 Obsidian 库并打包 zip（可直接拖进 Obsidian）。"""
-    vault = await generate_vault(db)
+async def export_obsidian(db: AsyncSession = Depends(get_db), tier: str = "full"):
+    """生成 Obsidian 库并打包 zip（可直接拖进 Obsidian）。
+
+    tier：full（默认，全量重建）/ small（增量）/ capture（轻量快照）。
+    """
+    vault = await generate_vault(db, tier=tier)
     exports = settings.data_dir / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     zip_path = exports / f"cortex-vault-{date.today().isoformat()}.zip"
@@ -145,30 +148,107 @@ async def export_growth_evidence(db: AsyncSession = Depends(get_db)):
 
 @router.get("/mastery.pdf")
 async def export_mastery_pdf(db: AsyncSession = Depends(get_db)):
-    """掌握度 PDF 报告（fpdf2；尝试加载系统中文字体）。"""
+    """掌握度 PDF 报告（fpdf2 Table + 回退字体 + 标题/章节）。
+
+    复用 vendor fpdf2：Table（表头/斑马纹/跨页重复表头）+ set_fallback_fonts（中英混排）。
+    """
     topics = (await db.execute(select(SkillTopic).order_by(SkillTopic.name))).scalars().all()
 
     from fpdf import FPDF
+    from fpdf.fonts import FontFace
+
+    def add_font(pdf: FPDF, family: str, style: str, path: str) -> bool:
+        if not path or not Path(path).exists():
+            return False
+        try:
+            pdf.add_font(family, style, path)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     pdf = FPDF()
+    # 字体解析：优先「原生拉丁 TTF + CJK 回退」（set_fallback_fonts 让中文回退、拉丁走原生字体）；
+    # 无原生拉丁对则 CJK 全用（拉丁字符也由 CJK 字体渲染，伪粗体保证表头可用）。
+    latin_candidates = (
+        (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\arialbd.ttf"),
+        (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\segoeuib.ttf"),
+        (r"C:\Windows\Fonts\times.ttf", r"C:\Windows\Fonts\timesbd.ttf"),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    )
+    cjk_candidates = (
+        r"C:\Windows\Fonts\simhei.ttf",
+        r"C:\Windows\Fonts\msyh.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    )
+
+    latin_ok = False
+    for reg, bold in latin_candidates:
+        if add_font(pdf, "latin", "", reg):
+            latin_ok = add_font(pdf, "latin", "B", bold)
+            break
+    cjk_path = next((c for c in cjk_candidates if add_font(pdf, "cjk", "", c)), None)
+
+    if latin_ok and cjk_path:
+        # exact_match=False：CJK 字体通常只有常规字重，粗体/斜体标题里也允许回退
+        pdf.set_fallback_fonts(["cjk"], exact_match=False)
+        main_family, has_cjk = "latin", True
+    elif cjk_path:
+        add_font(pdf, "cjk", "B", cjk_path)  # 伪粗体：同一字体注册 B 字重，表头/标题可用
+        main_family, has_cjk = "cjk", True
+    else:
+        main_family, has_cjk = "Helvetica", False
+
+    def zh(zh_text: str, en_text: str) -> str:
+        return zh_text if has_cjk else en_text
+
+    # ── 标题页 ──
     pdf.add_page()
-    # 中文字体：Windows 黑体，缺失则退回拉丁（中文显示为方块）
-    font_added = False
-    for cand in (r"C:\Windows\Fonts\simhei.ttf", r"C:\Windows\Fonts\msyh.ttc", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"):
-        if Path(cand).exists():
-            try:
-                pdf.add_font("cjk", "", cand)
-                font_added = True
-                break
-            except Exception:  # noqa: BLE001
-                continue
-    pdf.set_font("cjk", "", 16) if font_added else pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, "Mastery Report" if not font_added else "掌握度报告", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(main_family, "B", 26)
+    pdf.cell(0, 14, zh("掌握度报告", "Mastery Report"), align="CENTER", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(main_family, "", 12)
+    pdf.set_text_color(130, 130, 130)
+    pdf.cell(
+        0,
+        8,
+        zh(f"生成日期：{date.today().isoformat()}", f"Generated on {date.today().isoformat()}"),
+        align="CENTER",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(6)
+    if not topics:
+        pdf.multi_cell(0, 8, zh("还没有主题，先去学习并答题吧。", "No topics yet — start learning and take quizzes."), new_x="LMARGIN", new_y="NEXT")
+    else:
+        pdf.cell(0, 8, zh(f"共 {len(topics)} 个主题", f"{len(topics)} topics"), align="CENTER", new_x="LMARGIN", new_y="NEXT")
+
+    # ── 章节标题 + 掌握度表格（表头/斑马纹/跨页自动分页重复表头） ──
+    pdf.add_page()
+    pdf.set_font(main_family, "B", 15)
+    pdf.cell(0, 10, zh("主题掌握度总览", "Mastery Overview"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
-    pdf.set_font("cjk", "", 11) if font_added else pdf.set_font("Helvetica", "", 11)
-    for t in topics:
-        name = t.name if font_added else "Topic"
-        pdf.cell(0, 8, f"{name}  {int(t.current_mastery*100)}%  ({t.status})", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(main_family, "", 10.5)
+
+    with pdf.table(
+        first_row_as_headings=True,
+        col_widths=(2.6, 0.9, 1.0, 1.5),
+        cell_fill_mode="ROWS",
+        cell_fill_color=(245, 245, 248),
+        repeat_headings=True,
+        headings_style=FontFace(emphasis="BOLD"),
+        text_align="LEFT",
+        padding=2,
+    ) as table:
+        table.row((zh("主题", "Topic"), zh("掌握度", "Mastery"), zh("状态", "Status"), zh("调整原因", "Adjust reason")))
+        for t in topics:
+            table.row(
+                (
+                    t.name,
+                    f"{int(t.current_mastery * 100)}%",
+                    t.status,
+                    (t.adjust_reason or "").replace("\n", " ")[:80],
+                )
+            )
 
     return Response(
         content=bytes(pdf.output()),

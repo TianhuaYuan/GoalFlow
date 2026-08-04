@@ -13,10 +13,39 @@
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
+  /* radius 单一基准派生（参考 shadcn-ui globals.css：sm=×0.6 … xl=×1.4） */
   --radius: 12px;
-  --radius-sm: 8px;
+  --radius-sm: calc(var(--radius) * 0.67);
+  --radius-md: calc(var(--radius) * 0.83);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.33);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   --sidebar-w: 216px;
+}
+
+/* ============ 浅色模式（结构预留；默认仍为暗色，切换 UI 未做） ============ */
+.light {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text: #1a1d23;
+  --muted: #6b7280;
+  --primary: #2563eb;
+  --primary-strong: #1d4ed8;
+  --primary-soft: rgba(37, 99, 235, 0.1);
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+
+/* ============ 统一 focus ring（键盘焦点，参考 shadcn-ui） ============ */
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 50%, transparent);
+  border-color: var(--primary);
 }
 
 /* ============ 布局 ============ */
@@ -754,4 +783,170 @@
 
 .chat-panel__input .input {
   flex: 1;
+}
+
+/* 推理态折叠块（NextChat streamWithThink <think> 渲染） */
+.think-block {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.think-block__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.think-block__summary::-webkit-details-marker {
+  display: none;
+}
+
+.think-block__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: thinkPulse 1.2s ease-in-out infinite;
+}
+
+.think-block--streaming .think-block__dot {
+  background: #f59e0b;
+}
+
+@keyframes thinkPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.think-block__hint {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--border-strong);
+}
+
+.think-block__content {
+  padding: 0 10px 9px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ============ 用量面板（recharts） ============ */
+.usage-grid {
+  display: grid;
+  grid-template-columns: 1fr 240px;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .usage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usage-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.usage-legend__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.usage-gauge {
+  position: relative;
+}
+
+.usage-gauge__center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.usage-gauge__value {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.usage-gauge__label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* ============ 能力图谱自定义 node（xyflow） ============ */
+.skill-node {
+  border: 2px solid;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: 8px 10px;
+  min-width: 150px;
+  font-size: 13px;
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.skill-node__title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.skill-node .progress__bar {
+  height: 6px;
+}
+
+.skill-node__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.skill-node__status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }

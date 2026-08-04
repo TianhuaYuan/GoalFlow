@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from sqlalchemy import text
+
 from core.config import settings
 from core.database import Base, engine
 from core.exceptions import register_exception_handlers
@@ -35,6 +37,22 @@ async def lifespan(app: FastAPI):
     # 本地应用：启动期直接建表（迁移策略后续里程碑再引入）
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # 幂等迁移：create_all 不会修改已存在的表，BKT 参数列需手动补列。
+        # PRAGMA table_info 查缺列，缺哪个补哪个，重复启动安全（无迁移框架）。
+        _bkt_cols = ("p_learn", "p_forget", "p_slip", "p_guess")
+        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(skill_topics)"))).fetchall()}
+        for _col in _bkt_cols:
+            if _col not in _existing:
+                await conn.execute(text(f"ALTER TABLE skill_topics ADD COLUMN {_col} FLOAT"))
+        # usage_records 幂等迁移（usage 去重 + 按模型明细）：缺列补列，唯一索引名对齐模型 __table_args__。
+        # provider/model 列支撑 /api/usage/summary 的 by_model 分组（lobe-chat UsageCounter byModel）。
+        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(usage_records)"))).fetchall()}
+        for _col, _typ in (("request_id", "VARCHAR(64)"), ("provider", "VARCHAR(32)"), ("model", "VARCHAR(128)")):
+            if _col not in _existing:
+                await conn.execute(text(f"ALTER TABLE usage_records ADD COLUMN {_col} {_typ}"))
+        await conn.execute(
+            text("CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_records_request_id ON usage_records (request_id)")
+        )
     logger.info("Cortex 启动：data_dir=%s", settings.data_dir)
     yield
     await engine.dispose()

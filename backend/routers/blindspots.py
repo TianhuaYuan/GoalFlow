@@ -16,7 +16,12 @@ from models.transfer import TransferAttempt
 from schemas.transfer import TransferAnswer
 from services.llm.client import LLMClient
 from services.mri import profile_to_dict, run_mri
-from services.transfer import generate_probe, grade_probe
+from services.transfer import (
+    TRANSFER_GATE,
+    blindspot_understanding,
+    generate_probe,
+    grade_probe,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +52,11 @@ async def analyze(db: AsyncSession = Depends(get_db)):
 
 @router.post("/{blindspot_id}/probe")
 async def transfer_probe(blindspot_id: int, db: AsyncSession = Depends(get_db)):
-    """迁移探针（飞轮第④步）：为盲区生成一道新场景应用题。"""
+    """迁移探针（飞轮第④步）：为盲区生成一道新场景应用题。
+
+    门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时
+    返回提示不测迁移（gated=true，question 为复习提示）。
+    """
     blindspot = await db.get(BlindspotProfile, blindspot_id)
     if blindspot is None:
         raise NotFoundError("盲区不存在")
@@ -56,8 +65,15 @@ async def transfer_probe(blindspot_id: int, db: AsyncSession = Depends(get_db)):
     provider = provider_result.scalars().first()
     if provider is not None:
         llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
-    question = await generate_probe(db, blindspot, llm_client)
-    return {"blindspot_id": blindspot.id, "blindspot_title": blindspot.title, "question": question}
+    understanding = await blindspot_understanding(db, blindspot)
+    gated = understanding is not None and understanding < TRANSFER_GATE
+    question = await generate_probe(db, blindspot, llm_client, understanding=understanding)
+    return {
+        "blindspot_id": blindspot.id,
+        "blindspot_title": blindspot.title,
+        "question": question,
+        "gated": gated,
+    }
 
 
 @router.post("/{blindspot_id}/answer")

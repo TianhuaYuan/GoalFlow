@@ -58,5 +58,21 @@ export interface Profile {
 
 export interface UsageSummary {
   total_tokens: number
-  by_feature: { feature: string; total_tokens: number; calls: number; percentage: number }[]
+  budget: number
+  budget_used_percent: number
+  alert: boolean
+  by_feature: { feature: string; prompt_tokens: number; completion_tokens: number; total_tokens: number; calls: number; percentage: number }[]
+  /** additive 明细（批次升级）：按 provider+model 分组，旧后端可能缺省 */
+  by_model?: { provider: string; model: string; prompt_tokens: number; completion_tokens: number; total_tokens: number; calls: number; percentage: number }[]
+}
+
+export interface UsageRecord {
+  id: number
+  feature: string
+  provider: string
+  model: string
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  created_at: string | null
 }

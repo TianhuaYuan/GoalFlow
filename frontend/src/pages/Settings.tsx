@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { api } from '../api'
 import type { Profile, Provider, UsageSummary } from '../types'
-
-const USAGE_COLORS = ['#2563eb', '#22c55e', '#d97706', '#ef4444', '#7c3aed', '#06b6d4', '#14b8a6']
+import UsagePanel from '../components/UsagePanel'
 
 interface Policy {
   version: number
@@ -109,30 +107,7 @@ export default function Settings() {
 
       {usage && usage.total_tokens > 0 && (
         <div className="card">
-          <h3>token 用量（透明）</h3>
-          <div className="row">
-            <div style={{ width: 220, height: 180 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={usage.by_feature} dataKey="total_tokens" nameKey="feature" outerRadius="80%" label>
-                    {usage.by_feature.map((_, i) => (
-                      <Cell key={i} fill={USAGE_COLORS[i % USAGE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div style={{ flex: 1 }}>
-              <div className="muted">总计 {usage.total_tokens.toLocaleString()} tokens</div>
-              {usage.by_feature.map((f, i) => (
-                <div key={f.feature} style={{ fontSize: 13, padding: '2px 0' }}>
-                  <span style={{ color: USAGE_COLORS[i % USAGE_COLORS.length] }}>■</span>{' '}
-                  {f.feature}：{f.total_tokens.toLocaleString()}（{f.percentage}% · {f.calls} 次）
-                </div>
-              ))}
-            </div>
-          </div>
+          <UsagePanel usage={usage} />
         </div>
       )}
 

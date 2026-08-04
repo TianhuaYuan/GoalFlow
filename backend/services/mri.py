@@ -193,3 +193,77 @@ def profile_to_dict(p: BlindspotProfile) -> dict:
         "status": p.status,
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
+
+
+# ── 跨概念聚类关联（M5 核心差异化升级）──────────────────────────────
+# 在逐条缺口分类（7 类，LLM 或 fallback）之上，由代码做跨概念聚类：
+# 聚合"不同主题中反复出现的同类缺口" → 识别跨概念认知模式
+# （哪个缺口模式在哪些主题反复出现）。纯确定性聚合，不新增 LLM 调用。
+
+
+def cluster_cross_concept(classified: list[GappedAttempt]) -> list[dict]:
+    """跨概念认知模式聚类：同一缺口类别在不同主题中反复出现。
+
+    Args:
+        classified: 逐条已分类的错误作答（run_mri 第 3 步产物）。
+    Returns:
+        按缺口类别聚类的模式簇列表，每项含主题簇 + 证据数 + 跨概念标记，
+        按证据数降序。只含已有证据的类别。
+    """
+    return _cluster_gap_topic_records([(i.gap_key, i.attempt.topic) for i in classified])
+
+
+async def compute_cross_concept_patterns(db: AsyncSession) -> list[dict]:
+    """从盲区画像重算跨概念认知模式（画像融合）。
+
+    盲区画像 evidence 已持久化逐条分类结果（pattern_type × topic），
+    此处纯确定性聚类，不重新调用 LLM。
+    """
+    profiles = (await db.execute(select(BlindspotProfile))).scalars().all()
+    records: list[tuple[str, str]] = []
+    for p in profiles:
+        for e in (p.evidence or []):
+            if not isinstance(e, dict):
+                continue
+            topic = str(e.get("topic", "") or "").strip()
+            if topic:
+                records.append((p.pattern_type, topic))
+    return _cluster_gap_topic_records(records)
+
+
+def _cluster_gap_topic_records(records: list[tuple[str, str]]) -> list[dict]:
+    """核心确定性聚类：gap_type × topic 记录 → 跨概念模式簇。
+
+    - 同一 gap_type 聚合证据，按 topic 分组计数
+    - cross_concept = 该缺口出现在 ≥2 个不同主题
+    - severity：证据越多越严重（与 run_mri 严重度口径一致 1-3）
+    """
+    gap_topics: dict[str, dict[str, int]] = {}
+    for gap_key, topic in records:
+        topic = (topic or "").strip()
+        if not topic:
+            continue
+        counts = gap_topics.setdefault(gap_key, {})
+        counts[topic] = counts.get(topic, 0) + 1
+
+    clusters: list[dict] = []
+    for gap_key, topic_counts in gap_topics.items():
+        cat = next((g for g in GAP_CATEGORIES if g["key"] == gap_key), None)
+        ordered = sorted(topic_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        evidence_count = sum(topic_counts.values())
+        topic_count = len(topic_counts)
+        clusters.append(
+            {
+                "gap_type": gap_key,
+                "label": cat["label"] if cat else gap_key,
+                "description": cat["desc"] if cat else "",
+                "topics": [t for t, _ in ordered],
+                "topic_evidence_counts": {t: c for t, c in ordered},
+                "topic_count": topic_count,
+                "evidence_count": evidence_count,
+                "cross_concept": topic_count >= 2,
+                "severity": 3 if evidence_count >= 3 else (2 if evidence_count == 2 else 1),
+            }
+        )
+    clusters.sort(key=lambda c: (-c["evidence_count"], -c["topic_count"], c["gap_type"]))
+    return clusters

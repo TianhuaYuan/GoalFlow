@@ -35,7 +35,8 @@ async def test_adaptive_loop_wrong_answer(client):
     # 自适应回灌生效
     adaptive = body["adaptive"]
     assert adaptive["skill_status"] == "weak"
-    assert adaptive["mastery_after"] == 0.0
+    # BKT 从 MIN_PRIOR=0.1 先验起步答错，降至约 0.067（不再是线性步进的 0.0）
+    assert adaptive["mastery_after"] < 0.1
 
     # 掌握度列表出现 weak 主题
     mastery = (await client.get("/api/mastery")).json()

@@ -1,9 +1,11 @@
 """自适应闭环（M4 灵魂）：判卷结果 → 掌握度更新 → 弱项回灌任务加密。
 
-规则全部确定性（不依赖 LLM）。深化（参考 tutor-mcp mastery_status 门控设计）：
-- 答对(score≥0.8)：掌握度 +0.15；答错(<0.6)：-0.15 并标记 weak；中等 +0.05
-- **0.95 门控**：掌握度 ≥0.95 且最近答对 → status=mastered（tutor-mcp 的掌握度判定）
-- **时间衰减**：距上次答题超过 7 天，掌握度衰减 10%（借鉴遗忘曲线概念）
+规则全部确定性（不依赖 LLM）。掌握度更新用 BKT（贝叶斯知识追踪，
+移植自 tutor-mcp algorithms/bkt.go，见 services/bkt.py），替代线性步进：
+- correct = score >= 0.6（沿用 0.6 弱项分界线）→ BKT 后验更新，无历史用 MIN_PRIOR 先验
+- **0.95 门控**：掌握度 ≥0.95 → status=mastered（tutor-mcp 的掌握度判定）
+- **时间衰减**：距上次答题超过 7 天，掌握度先衰减 10% 再做 BKT 更新（借鉴遗忘曲线概念）
+- **BKT 参数持久化**：技能 p_* 列（p_learn/p_forget/p_slip/p_guess）首次回灌后写回
 - weak 主题：相关未完成任务 importance+1（任务加密）
 """
 
@@ -18,16 +20,36 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models.quiz import QuizAttempt
 from models.skill import MasteryScore, SkillTopic
 from models.target import LearningTask
+from services.bkt import (
+    BKTUpdate,
+    DEFAULT_P_FORGET,
+    DEFAULT_P_GUESS,
+    DEFAULT_P_LEARN,
+    DEFAULT_P_SLIP,
+    MIN_PRIOR,
+)
 
 logger = logging.getLogger(__name__)
 
-MASTERY_STEP = 0.15
-MASTERY_SLIGHT = 0.05
 PASS_THRESHOLD = 0.8
 WEAK_THRESHOLD = 0.6
 MASTERED_THRESHOLD = 0.95  # tutor-mcp 0.95 掌握度门控
 DECAY_AFTER_DAYS = 7
 DECAY_FACTOR = 0.9
+
+# BKT 参数列：(列名, 默认值)。读列（None 用默认）→ BKTUpdate → 有变化写回列。
+_BKT_PARAMS = (
+    ("p_learn", DEFAULT_P_LEARN),
+    ("p_forget", DEFAULT_P_FORGET),
+    ("p_slip", DEFAULT_P_SLIP),
+    ("p_guess", DEFAULT_P_GUESS),
+)
+
+
+def _skill_param(skill: SkillTopic, name: str, default: float) -> float:
+    """读技能级 BKT 参数：列值未持久化（None）时用默认值。"""
+    value = getattr(skill, name, None)
+    return default if value is None else value
 
 
 async def _get_or_create_topic(db: AsyncSession, topic: str) -> SkillTopic:
@@ -69,13 +91,25 @@ async def apply_adaptive(
         if gap_days >= DECAY_AFTER_DAYS:
             skill.current_mastery = round(skill.current_mastery * DECAY_FACTOR, 3)
 
-    # 1. 掌握度更新
-    if score >= PASS_THRESHOLD:
-        skill.current_mastery = min(1.0, skill.current_mastery + MASTERY_STEP)
-    elif score >= WEAK_THRESHOLD:
-        skill.current_mastery = min(1.0, skill.current_mastery + MASTERY_SLIGHT)
-    else:
-        skill.current_mastery = max(0.0, skill.current_mastery - MASTERY_STEP)
+    # 1. BKT 掌握度更新（替代线性步进；移植自 tutor-mcp bkt.go）
+    #    无历史（mastery<=0）用 MIN_PRIOR 先验；correct 沿用 0.6 弱项分界线
+    params = {name: _skill_param(skill, name, default) for name, default in _BKT_PARAMS}
+    p_mastery = skill.current_mastery if skill.current_mastery > 0 else MIN_PRIOR
+    p_mastery = BKTUpdate(
+        p_mastery,
+        correct=(score >= WEAK_THRESHOLD),
+        p_learn=params["p_learn"],
+        p_forget=params["p_forget"],
+        p_slip=params["p_slip"],
+        p_guess=params["p_guess"],
+    )
+    skill.current_mastery = round(p_mastery, 3)
+
+    # 1b. BKT 参数持久化：首次回灌后落列，后续读回（有变化才写）
+    for name, default in _BKT_PARAMS:
+        effective = _skill_param(skill, name, default)
+        if getattr(skill, name, None) != effective:
+            setattr(skill, name, effective)
 
     # 2. 状态判定（tutor-mcp mastery_status 门控）
     if score < WEAK_THRESHOLD:

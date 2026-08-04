@@ -10,10 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from models.blindspot import BlindspotProfile
+from models.fsrs import FsrsCard
 from models.provider import LLMProvider
 from schemas.feynman import FeynmanEvaluate
 from services.adaptive import apply_adaptive
 from services.feynman_evaluator import evaluate_feynman
+from services.fsrs_service import utc_now
+from services.gated_schedule import gated_next_due, is_near_verbatim
 from services.llm.client import LLMClient
 from services.llm.usage import record_usage
 
@@ -70,6 +73,31 @@ async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
         except Exception:  # noqa: BLE001
             pass
 
+    # 防回音调度（升级自 Feynman-Loop scheduling.py gated_next_due）：费曼讲回去后，
+    # 若该主题已有复习卡，按理解度调度下次复习——近逐字复讲不延长间隔，
+    # 过早复讲只按"已过时间 / 原间隔"比例 earned。无卡片则不新建（不污染复习队列）。
+    try:
+        card = (
+            await db.execute(
+                select(FsrsCard).where(FsrsCard.topic == body.topic).order_by(FsrsCard.id.desc()).limit(1)
+            )
+        ).scalars().first()
+        if card is not None:
+            now = utc_now()
+            rehearsed = is_near_verbatim(body.explanation, card.last_explanation)
+            card.due_date = gated_next_due(
+                feynman.score,
+                now=now,
+                prior_last_reviewed=card.last_review,
+                prior_next_due=card.due_date,
+                rehearsed=rehearsed,
+            )
+            card.last_explanation = body.explanation
+            card.understanding_level = feynman.score
+            card.last_review = now
+    except Exception as e:  # noqa: BLE001
+        logger.warning("费曼防回音调度失败: %s", e)
+
     await db.commit()
 
     return {
@@ -78,6 +106,7 @@ async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
         "score_points": feynman.score_points,
         "evidence_failures": feynman.evidence_failures,
         "gap_types": flagged,
+        "probes": feynman.probes,  # 未命中得分点的缺口追问（防游戏化）
         "evaluated_by": feynman.evaluated_by,
         "adaptive": adaptive,
     }

@@ -2,6 +2,8 @@
 
 借鉴 Feynman-Loop：LLM 只产出得分点（每点带讲解原文逐字引用），
 总分由代码计算；同时标注暴露的费曼缺口（7 类，与 MRI 标签体系一致）。
+未命中的得分点回灌 probe 追问（设计自 Feynman-Loop loop.py fold_verdicts：
+缺口永远以追问形态呈现，绝不给缺失事实原文，防学习者照着答案游戏化复读）。
 无 LLM 时中性评估（提示配置 provider）。
 """
 
@@ -22,7 +24,7 @@ _FEYNMAN_PROMPT = """你是严格的学习评估老师。用户用费曼方法�
 你判断他是否真正理解。输出得分点 + 暴露的认知缺口。
 只输出 JSON，不要解释：
 {{"score_points": [
-  {{"point": "理解维度描述", "quote": "讲解原文中支持该点的逐字引用", "score": 0或1, "max": 1}}
+  {{"point": "理解维度描述", "quote": "讲解原文中支持该点的逐字引用", "score": 0或1, "max": 1, "probe": "（可选）该点未命中时面向缺口的追问，绝不给答案原文"}}
 ], "gap_types": ["从候选选 0-2 个"], "feedback": "一句话评语"}}
 候选缺口：{category_list}
 
@@ -37,8 +39,22 @@ class FeynmanResult:
     feedback: str
     score_points: list[dict] = field(default_factory=list)
     gap_types: list[str] = field(default_factory=list)
+    probes: list[dict] = field(default_factory=list)  # 未命中得分点的缺口追问（防游戏化）
     evaluated_by: str = "llm"
     evidence_failures: int = 0
+
+
+def _build_probe(point: dict) -> str:
+    """面向缺口追问（设计自 Feynman-Loop fold_verdicts：缺口以追问形态出现，永不给答案原文）。
+
+    LLM 返回的 probe 优先；缺省用确定性模板——换个角度/例子再讲，不泄露缺失事实，
+    防止学习者照着答案原文复读（游戏化）。
+    """
+    probe = str(point.get("probe", "") or "").strip()
+    if probe:
+        return probe
+    dim = str(point.get("point", "") or "").strip() or "这个概念"
+    return f"关于「{dim}」，你能不用刚才的说法、换个角度或例子再讲一遍吗？"
 
 
 def _score_from_points(points: list[dict]) -> float:
@@ -87,11 +103,18 @@ async def evaluate_feynman(
             if points:
                 # 证据校验：quote 必须在讲解原文中找到，否则降级该点
                 points, failures = verify_quotes(points, explanation)
+                # probe 缺口回灌：未命中（score < max）的得分点生成追问，绝不回填答案原文
+                probes = [
+                    {"point": str(p.get("point", "")), "probe": _build_probe(p)}
+                    for p in points
+                    if float(p.get("score", 0)) < float(p.get("max", 1))
+                ]
                 return FeynmanResult(
                     score=_score_from_points(points),
                     feedback=data.get("feedback", "已评估"),
                     score_points=points,
                     gap_types=gap_types[:2],
+                    probes=probes,
                     evidence_failures=failures,
                 )
         except Exception as e:  # noqa: BLE001

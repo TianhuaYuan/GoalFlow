@@ -1,8 +1,12 @@
 """迁移探针服务（Feynman-Loop TransferProbe 设计）。
 
-① 生成：基于盲区画像，让 LLM 出一个"换了应用场景"的新题
-② 判卷：证据化评分（复用 quiz_grader），判断是否应用了盲区教训
-③ 记录 TransferAttempt，多次复测形成改善曲线
+① 生成：基于盲区画像，让 LLM 出一个"换了应用场景"的新题。
+   门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时，
+   探针返回提示不测迁移——基础复述不过关，测迁移没有意义（Decision 12）。
+② 判卷：证据化评分（复用 quiz_grader），判断是否应用了盲区教训。
+③ 弱链重排（升级自 Feynman-Loop loop.py record_transfer_result）：迁移得分弱时，
+   按 min(理解度, 迁移得分) 作为有效理解度把复习 due 拉近——弱者决定下次复习时机。
+④ 记录 TransferAttempt，多次复测形成改善曲线。
 """
 
 from __future__ import annotations
@@ -15,11 +19,93 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.blindspot import BlindspotProfile
+from models.fsrs import FsrsCard
+from models.skill import MasteryScore
 from models.transfer import TransferAttempt
+from services.fsrs_service import utc_now
+from services.gated_schedule import compute_next_due
 from services.llm.client import LLMClient
 from services.quiz_grader import verify_quotes
 
 logger = logging.getLogger(__name__)
+
+# 迁移门控（升级自 Feynman-Loop loop.py）：理解度 <0.6 不测迁移，先回炉复述。
+TRANSFER_GATE = 0.6
+# 弱链门槛（升级自 Feynman-Loop loop.py REMEDIATION_GATE）：迁移得分 <0.6 视为弱，按弱链重排复习 due。
+REMEDIATION_GATE = 0.6
+
+
+def _blindspot_topics(blindspot: BlindspotProfile) -> set[str]:
+    """盲区证据里关联的主题集合（迁移/理解度查询的锚点）。"""
+    topics: set[str] = set()
+    for e in (blindspot.evidence or []):
+        if isinstance(e, dict):
+            t = str(e.get("topic", "") or "").strip()
+            if t:
+                topics.add(t)
+    return topics
+
+
+async def blindspot_understanding(db: AsyncSession, blindspot: BlindspotProfile) -> float | None:
+    """盲区相关主题的费曼理解度：最新一次 feynman 评估得分，多主题取最高。
+
+    与 Feynman-Loop Decision 12 一致：迁移门控看的是"能否复述"（讲回去评估），
+    而非选择题答对率——选择题答错不代表不会复述，所以不据此拦截。
+    无 feynman 记录返回 None（没有复述证据就不拦截）。
+    """
+    topics = _blindspot_topics(blindspot)
+    if not topics:
+        return None
+    rows = (
+        await db.execute(
+            select(MasteryScore)
+            .where(MasteryScore.source == "feynman", MasteryScore.topic.in_(topics))
+            .order_by(MasteryScore.id)
+        )
+    ).scalars().all()
+    latest: dict[str, float] = {}
+    for r in rows:
+        latest[r.topic] = r.score or 0.0  # 按 id 升序，最后一次覆盖
+    return max(latest.values()) if latest else None
+
+
+def _gate_hint(title: str, understanding: float) -> str:
+    """门控提示：理解度不过关时返回提示而非迁移测试题（不测迁移）。"""
+    return (
+        f"【提示】在「{title}」这个盲区上，你的费曼理解度还不够（{understanding:.2f} "
+        f"< {TRANSFER_GATE:.1f}），暂不适合做迁移测试。先回到资料/笔记把概念讲清楚，再来做迁移题。"
+    )
+
+
+async def _pull_weak_link_cards(
+    db: AsyncSession,
+    blindspot: BlindspotProfile,
+    transfer_score: float,
+    *,
+    understanding: float | None,
+) -> int:
+    """弱链重排（升级自 Feynman-Loop loop.py record_transfer_result）。
+
+    迁移弱时，以 min(理解度, 迁移得分) 为有效理解度把相关主题复习卡 due 拉近——
+    弱者决定下次复习时机。只提前不延后（FSRS 的 due 是上界，尊重其语义）。
+    返回被拉近的卡片数。
+    """
+    topics = _blindspot_topics(blindspot)
+    if not topics:
+        return 0
+    effective = min(understanding, transfer_score) if understanding is not None else transfer_score
+    now = utc_now()
+    desired = compute_next_due(effective, now=now)
+    rows = (
+        await db.execute(select(FsrsCard).where(FsrsCard.topic.in_(topics)))
+    ).scalars().all()
+    pulled = 0
+    for card in rows:
+        if card.due_date is not None and card.due_date > desired:
+            card.due_date = desired
+            pulled += 1
+    return pulled
+
 
 _PROBE_PROMPT = """基于下面的学习盲区画像，出一道「迁移应用」题：
 给学习者一个与之前不同的新场景，考验他能否应用对盲区教训的理解，而不是复述概念。
@@ -53,8 +139,19 @@ async def generate_probe(
     db: AsyncSession,
     blindspot: BlindspotProfile,
     llm_client: LLMClient | None = None,
+    *,
+    understanding: float | None = None,
 ) -> str:
-    """生成一道迁移应用题（新场景）。无 LLM 时模板。"""
+    """生成一道迁移应用题（新场景）。无 LLM 时模板。
+
+    门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时返回提示
+    （先回炉复述，不测迁移）。`understanding` 可由调用方预取复用；不传则内部查询。
+    """
+    if understanding is None:
+        understanding = await blindspot_understanding(db, blindspot)
+    if understanding is not None and understanding < TRANSFER_GATE:
+        return _gate_hint(blindspot.title, understanding)
+
     evidence_txt = "；".join(str(e.get("question", e.get("reason", ""))) for e in (blindspot.evidence or [])[:3])
     prompt = _PROBE_PROMPT.format(
         blindspot=blindspot.description,
@@ -116,6 +213,15 @@ async def grade_probe(
                 evaluated_by = "llm"
         except Exception as e:  # noqa: BLE001
             logger.warning("迁移判卷失败: %s", e)
+
+    # 弱链重排（升级自 Feynman-Loop record_transfer_result）：真实评分且迁移弱时，
+    # 按 min(理解度, 迁移得分) 把相关主题复习卡 due 拉近。中性 0.5（无 LLM）不驱动调度。
+    if score < REMEDIATION_GATE and evaluated_by == "llm":
+        try:
+            understanding = await blindspot_understanding(db, blindspot)
+            await _pull_weak_link_cards(db, blindspot, score, understanding=understanding)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("弱链重排复习 due 失败: %s", e)
 
     attempt = TransferAttempt(
         blindspot_id=blindspot.id,
