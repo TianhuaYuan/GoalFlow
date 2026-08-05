@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import type { Profile, Provider, UsageSummary } from '../types'
 import UsagePanel from '../components/UsagePanel'
@@ -36,6 +37,7 @@ export default function Settings() {
   })
   const [testing, setTesting] = useState<number | null>(null)
   const [msg, setMsg] = useState('')
+  const [planQueued, setPlanQueued] = useState<{ run_id: number } | null>(null)
   const [usage, setUsage] = useState<UsageSummary | null>(null)
   const [policy, setPolicy] = useState<Policy | null>(null)
 
@@ -55,8 +57,17 @@ export default function Settings() {
 
   const completeOnboarding = async () => {
     try {
-      await api.post('/onboarding/complete', { goal, nickname })
-      setMsg('引导完成 ✅')
+      const res = await api.post<{ run_id?: number | null; plan_queued?: boolean }>(
+        '/onboarding/complete',
+        { goal, nickname },
+      )
+      if (res.plan_queued && res.run_id) {
+        setPlanQueued({ run_id: res.run_id })
+        setMsg('引导完成 ✅ 学习计划后台生成中')
+      } else {
+        setPlanQueued(null)
+        setMsg('引导完成 ✅')
+      }
       load()
     } catch (e) {
       setMsg(`失败：${(e as Error).message}`)
@@ -104,6 +115,16 @@ export default function Settings() {
     <div className="page">
       <h2 className="page__title">设置</h2>
       {msg && <div className="callout">{msg}</div>}
+
+      {planQueued && (
+        <div className="card">
+          <h3>学习计划后台生成中</h3>
+          <p className="muted">
+            学习计划正在后台生成（run #{planQueued.run_id}），生成后需在 Agent 工作室完成人类在环审批。
+            前往 <Link to="/agent">Agent 工作室</Link> 查看实时进度。
+          </p>
+        </div>
+      )}
 
       {usage && usage.total_tokens > 0 && (
         <div className="card">

@@ -25,7 +25,15 @@ from models.incentive import FocusSession
 from models.quiz import QuizAttempt
 from models.skill import SkillTopic
 from models.target import LearningPlan, LearningTask
-from services.obsidian_exporter import generate_vault
+from services.obsidian_exporter import (
+    GitUnavailableError,
+    generate_vault,
+    git_commit_baseline,
+    git_commit_export,
+    git_init_if_needed,
+    vault_restore,
+    vault_stage_diff,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,20 +41,70 @@ router = APIRouter(prefix="/export")
 
 
 def _zip_dir(src: Path, zip_path: Path) -> Path:
+    # 排除 .git（git diff 审批维护的基线仓库，不应打进用户 zip）
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for file in src.rglob("*"):
-            if file.is_file():
+            if file.is_file() and ".git" not in file.parts:
                 zf.write(file, file.relative_to(src))
     return zip_path
 
 
+@router.post("/obsidian/preview")
+async def preview_obsidian(db: AsyncSession = Depends(get_db), tier: str = "full"):
+    """生成预览 diff：基线存档 → 重新生成 → git add → 返回 staged diff。
+
+    人类在环审批（移植 obsidian-knowledge-agent 的 git diff 审批）：
+    审阅返回的 diff 后再「批准并导出」（/obsidian?commit=true）或「放弃」（?commit=false）。
+    vault 已写入磁盘但未 commit；git 不可用降级：跳过 diff，直接生成并返回（git_available=false）。
+    """
+    vault = settings.data_dir / "vault"
+    vault.mkdir(parents=True, exist_ok=True)
+    try:
+        git_init_if_needed(vault)
+        git_commit_baseline(vault)
+        await generate_vault(db, tier=tier)
+        diff_stat, diff = vault_stage_diff(vault)
+        return {
+            "diff_stat": diff_stat,
+            "diff": diff,
+            "tier": tier,
+            "generated": True,
+            "git_available": True,
+        }
+    except GitUnavailableError:
+        await generate_vault(db, tier=tier)
+        return {
+            "diff_stat": "",
+            "diff": "",
+            "tier": tier,
+            "generated": True,
+            "git_available": False,
+            "message": "git 不可用，已直接生成；可直接批准导出（无法展示 diff）。",
+        }
+
+
 @router.post("/obsidian")
-async def export_obsidian(db: AsyncSession = Depends(get_db), tier: str = "full"):
+async def export_obsidian(
+    db: AsyncSession = Depends(get_db),
+    tier: str = "full",
+    commit: bool = True,
+):
     """生成 Obsidian 库并打包 zip（可直接拖进 Obsidian）。
 
     tier：full（默认，全量重建）/ small（增量）/ capture（轻量快照）。
+    commit：true（默认，保持原行为）git add + commit 正式落盘本次导出；false 先 vault_restore
+    还原到基线（放弃未批准改动）再打包。git 不可用时降级：跳过 git 归档/还原，直接生成导出（不阻塞）。
     """
     vault = await generate_vault(db, tier=tier)
+    try:
+        git_init_if_needed(vault)
+        if commit:
+            git_commit_export(vault, tier)
+        else:
+            vault_restore(vault)
+    except GitUnavailableError:
+        logger.warning("git 不可用，Obsidian 导出降级跳过 git 归档/还原")
+
     exports = settings.data_dir / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     zip_path = exports / f"cortex-vault-{date.today().isoformat()}.zip"

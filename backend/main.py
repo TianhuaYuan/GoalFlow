@@ -19,7 +19,7 @@ from sqlalchemy import text
 from core.config import settings
 from core.database import Base, engine
 from core.exceptions import register_exception_handlers
-from routers import blindspots, conversations, export, feynman, health, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
+from routers import agent, blindspots, conversations, export, feynman, health, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
 
 # 导入全部模型，保证 Base.metadata 完整（create_all 建表）
 import models  # noqa: F401
@@ -53,8 +53,15 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_records_request_id ON usage_records (request_id)")
         )
+        # targets 幂等迁移：验收标准列（目标管理补全）。缺列补列，重复启动安全（无迁移框架）。
+        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(targets)"))).fetchall()}
+        if "acceptance_criteria" not in _existing:
+            await conn.execute(text("ALTER TABLE targets ADD COLUMN acceptance_criteria TEXT"))
     logger.info("Cortex 启动：data_dir=%s", settings.data_dir)
     yield
+    from services.agent.checkpointer import close_checkpointer
+
+    await close_checkpointer()
     await engine.dispose()
 
 
@@ -97,6 +104,7 @@ app.include_router(policies.router, prefix="/api", tags=["policies"])
 app.include_router(notes.router, prefix="/api", tags=["notes"])
 app.include_router(stats.router, prefix="/api", tags=["stats"])
 app.include_router(usage.router, prefix="/api", tags=["usage"])
+app.include_router(agent.router, prefix="/api", tags=["agent"])
 
 # 生产/打包模式：FastAPI 同时 serve 前端静态资源（须在 API 路由之后挂载）
 for _cand in (

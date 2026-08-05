@@ -7,6 +7,7 @@ interface Material {
   source: string
   source_url: string
   topic: string
+  favorite: boolean
   created_at: string | null
 }
 
@@ -20,6 +21,7 @@ interface SearchResult {
 
 export default function Materials() {
   const [materials, setMaterials] = useState<Material[]>([])
+  const [favoriteOnly, setFavoriteOnly] = useState(false)
   const [topic, setTopic] = useState('')
   const [importForm, setImportForm] = useState({ title: '', content: '', topic: '' })
   const [searchQ, setSearchQ] = useState('')
@@ -49,9 +51,10 @@ export default function Materials() {
 
   const load = useCallback(async () => {
     try {
-      setMaterials((await api.get<{ materials: Material[] }>('/materials')).materials)
+      const url = favoriteOnly ? '/materials?favorite_only=true' : '/materials'
+      setMaterials((await api.get<{ materials: Material[] }>(url)).materials)
     } catch { /* noop */ }
-  }, [])
+  }, [favoriteOnly])
 
   useEffect(() => {
     load()
@@ -104,6 +107,18 @@ export default function Materials() {
     await api.post(`/materials/${id}/feedback`, { correct: false })
     setMsg('已标记内容有误并从检索中移除')
     load()
+  }
+
+  const toggleFavorite = async (m: Material) => {
+    const next = !m.favorite
+    setMaterials((prev) => prev.map((x) => (x.id === m.id ? { ...x, favorite: next } : x))) // 乐观更新
+    try {
+      await api.post(`/materials/${m.id}/favorite`, { favorite: next })
+      load() // 以服务端为准刷新（只看收藏模式下去星自动移出列表）
+    } catch (e) {
+      setMaterials((prev) => prev.map((x) => (x.id === m.id ? { ...x, favorite: m.favorite } : x)))
+      setMsg((e as Error).message)
+    }
   }
 
   return (
@@ -200,7 +215,16 @@ export default function Materials() {
       </div>
 
       <div className="card">
-        <h3>资料库（{materials.length}）</h3>
+        <div className="page__head">
+          <h3>资料库（{materials.length}）</h3>
+          <button
+            className={`chip ${favoriteOnly ? 'chip--active' : ''}`}
+            onClick={() => setFavoriteOnly((v) => !v)}
+            title="只看收藏"
+          >
+            {favoriteOnly ? '★ 只看收藏' : '☆ 只看收藏'}
+          </button>
+        </div>
         <div className="list">
           {materials.map((m) => (
             <div key={m.id} className="list-item list-item--static">
@@ -209,9 +233,18 @@ export default function Materials() {
                 <span className="badge">{m.source === 'generated' ? 'AI 生成' : '导入'}</span>
                 {m.source_url && <div className="muted">来源：{m.source_url}</div>}
               </div>
-              <button className="btn btn--sm btn--danger" onClick={() => markWrong(m.id)}>
-                内容有误
-              </button>
+              <div className="row">
+                <button
+                  className={`btn btn--sm ${m.favorite ? '' : 'btn--ghost'}`}
+                  onClick={() => toggleFavorite(m)}
+                  title={m.favorite ? '取消收藏' : '收藏'}
+                >
+                  {m.favorite ? '★' : '☆'}
+                </button>
+                <button className="btn btn--sm btn--danger" onClick={() => markWrong(m.id)}>
+                  内容有误
+                </button>
+              </div>
             </div>
           ))}
           {materials.length === 0 && <div className="muted">还没有资料。生成或导入后会自动索引，供问答与检索使用。</div>}

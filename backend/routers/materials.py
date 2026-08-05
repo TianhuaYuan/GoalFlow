@@ -16,7 +16,7 @@ from core.database import get_db
 from core.exceptions import AppError, NotFoundError
 from models.material import Material
 from models.provider import LLMProvider
-from schemas.material import MaterialFeedback, MaterialGenerate, MaterialImport
+from schemas.material import MaterialFavorite, MaterialFeedback, MaterialGenerate, MaterialImport
 from services.llm.client import LLMClient
 from services.llm.usage import record_usage
 from services.material_generator import generate_material
@@ -36,8 +36,15 @@ async def _get_llm_client(db: AsyncSession) -> LLMClient | None:
 
 
 @router.get("")
-async def list_materials(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Material).order_by(Material.id.desc()).limit(100))
+async def list_materials(
+    favorite_only: bool = False,
+    db: AsyncSession = Depends(get_db),
+):
+    """资料列表。favorite_only=true 时只返回已收藏（默认返回全部，兼容旧调用）。"""
+    stmt = select(Material).order_by(Material.id.desc()).limit(100)
+    if favorite_only:
+        stmt = stmt.where(Material.favorite.is_(True))
+    result = await db.execute(stmt)
     return {"materials": [m.to_dict() for m in result.scalars()]}
 
 
@@ -183,3 +190,19 @@ async def feedback(material_id: int, body: MaterialFeedback, db: AsyncSession = 
         await db.commit()
         return {"ok": True, "removed_from_index": True}
     return {"ok": True, "removed_from_index": False}
+
+
+@router.post("/{material_id}/favorite")
+async def set_favorite(
+    material_id: int,
+    body: MaterialFavorite,
+    db: AsyncSession = Depends(get_db),
+):
+    """收藏/取消收藏资料（搜索收藏星标），返回更新后的资料。"""
+    material = await db.get(Material, material_id)
+    if material is None:
+        raise NotFoundError("资料不存在")
+    material.favorite = body.favorite
+    await db.commit()
+    await db.refresh(material)
+    return material.to_dict()

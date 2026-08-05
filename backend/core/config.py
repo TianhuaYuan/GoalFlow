@@ -54,6 +54,15 @@ class Settings(BaseSettings):
         db_path = self.data_dir / "data" / "app.db"
         return f"sqlite+aiosqlite:///{db_path.as_posix()}"
 
+    @property
+    def checkpoint_db_path(self) -> str:
+        """LangGraph checkpoint 独立 SQLite（不与 app.db 共用，避免与 Base.metadata/drop_all 交互）。
+
+        AsyncSqliteSaver 自管表，测试 drop_all 不影响该文件；测试靠 CORTEX_DATA_DIR 隔离。
+        """
+        db_path = self.data_dir / "data" / "checkpoints.db"
+        return f"sqlite+aiosqlite:///{db_path.as_posix()}"
+
     def ensure_dirs(self) -> None:
         """按计划的数据目录规范创建本地数据分类目录。"""
         subs = (

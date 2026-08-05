@@ -17,3 +17,9 @@ class MaterialImport(BaseModel):
 
 class MaterialFeedback(BaseModel):
     correct: bool
+
+
+class MaterialFavorite(BaseModel):
+    """收藏切换请求体（POST /materials/{id}/favorite）。"""
+
+    favorite: bool

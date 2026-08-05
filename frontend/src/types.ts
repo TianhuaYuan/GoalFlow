@@ -5,6 +5,30 @@ export interface Target {
   status: string
   is_active: boolean
   deadline: string | null
+  acceptance_criteria: string | null
+}
+
+/* ---------- 目标进度与校准 ---------- */
+
+export interface TargetProgress {
+  done_tasks: number
+  total_tasks: number
+  stages_done: number
+  total_stages: number
+  avg_mastery: number | null
+  days_left: number | null
+}
+
+export interface CalibrationRecommendation {
+  field: string
+  current: string | null
+  suggested: string | null
+  reason: string
+}
+
+export interface CalibrationResult {
+  recommendations: CalibrationRecommendation[]
+  progress: TargetProgress
 }
 
 export interface Task {
@@ -75,4 +99,52 @@ export interface UsageRecord {
   completion_tokens: number
   total_tokens: number
   created_at: string | null
+}
+
+/* ---------- Agent 编排（多 Agent） ---------- */
+
+export type AgentRunStatus =
+  | 'running'
+  | 'awaiting_approval'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+
+export interface AgentRun {
+  id: number
+  thread_id: string
+  intent: string
+  status: AgentRunStatus
+  state_snapshot: Record<string, unknown> | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface AgentEvent {
+  id: number
+  type: string
+  payload: Record<string, unknown>
+  created_at: string | null
+}
+
+export interface AgentRunDetail extends AgentRun {
+  events: AgentEvent[]
+}
+
+/** SSE 事件载荷（type 来自 event: 行或 data.type） */
+export interface AgentSSEPayload {
+  node?: string
+  role?: string
+  message?: string
+  pct?: number | null
+  content?: string
+  delta?: string
+  detail?: string
+  plan_id?: number
+  title?: string
+  summary?: string
+  approved?: boolean
+  status?: AgentRunStatus
+  run_id?: number
+  thread_id?: string
 }

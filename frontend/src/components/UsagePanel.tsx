@@ -17,6 +17,9 @@ import {
 import type { TreemapNode } from 'recharts'
 import { api } from '../api'
 import type { UsageRecord, UsageSummary } from '../types'
+import { AnimatedNumber } from './usage/AnimatedNumber'
+import { ContextRing } from './usage/ContextRing'
+import { TokenProgress } from './usage/TokenProgress'
 
 /* 色板与现有 USAGE_COLORS / --chart-* 一致，避免新增 UI 库 */
 const USAGE_COLORS = ['#2563eb', '#22c55e', '#d97706', '#ef4444', '#7c3aed', '#06b6d4', '#14b8a6']
@@ -137,6 +140,16 @@ export default function UsagePanel({ usage }: Props) {
               />
             </ResponsiveContainer>
           </div>
+          {/* 分类 token 进度条（精简自 lobe-chat TokenProgress） */}
+          <TokenProgress
+            data={usage.by_feature.map((f, i) => ({
+              id: f.feature,
+              title: f.feature,
+              value: f.total_tokens,
+              color: USAGE_COLORS[i % USAGE_COLORS.length],
+            }))}
+            showIcon
+          />
           <div className="usage-legend">
             {usage.by_feature.map((f, i) => (
               <span key={f.feature} className="usage-legend__item">
@@ -153,6 +166,18 @@ export default function UsagePanel({ usage }: Props) {
           </div>
           {usage.budget > 0 ? (
             <>
+              {/* context-ring + 数字滚动（精简自 hermes-webui _syncCtxIndicator / lobe-chat AnimatedNumber） */}
+              <div className="usage-ring-row">
+                <ContextRing percent={usedPct} hint="预算已用" />
+                <div className="usage-ring-stat">
+                  <div className="usage-ring-stat__value">
+                    <AnimatedNumber value={usage.total_tokens} /> tokens
+                  </div>
+                  <div className="muted">
+                    预算 <AnimatedNumber value={usage.budget} /> · {usedPct.toFixed(1)}%
+                  </div>
+                </div>
+              </div>
               <div className="usage-gauge">
                 <ResponsiveContainer width="100%" height={170}>
                   <RadialBarChart

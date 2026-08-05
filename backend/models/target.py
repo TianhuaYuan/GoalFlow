@@ -19,6 +19,9 @@ class LearningTarget(Base):
     status: Mapped[str] = mapped_column(String(16), default="active")  # active/paused/archived
     is_active: Mapped[bool] = mapped_column(default=False)  # 多目标切换：当前激活目标
     deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # 验收标准（目标管理补全）：达到什么程度算完成（可量化，自然语言）。
+    # 目标校准（/api/targets/{id}/calibrate）按进度建议加严/精简该项。
+    acceptance_criteria: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
@@ -32,6 +35,7 @@ class LearningTarget(Base):
             "status": self.status,
             "is_active": self.is_active,
             "deadline": self.deadline.isoformat() if self.deadline else None,
+            "acceptance_criteria": self.acceptance_criteria,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 

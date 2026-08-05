@@ -9,7 +9,8 @@
   - raw/：用户原始材料（引用或占位，未整理）
   - curated/：整理后的主题笔记（只读 + curated 的目录标记/索引）
   - _index.md：库级索引（三区导航）
-  git diff 审批暂只落地目录结构三区，审批环节留多 Agent 阶段（见 docs/vendor-deep-dive §二）。
+  git diff 审批（人类在环，移植 obsidian-knowledge-agent 的 git diff 审批）：
+  导出走「生成预览 diff → 人类审阅 → 批准才落盘 git / 放弃则还原」，vault/.git 维护基线。
 - 输出：{data_dir}/vault/（_index.md + MOC.md + notes/ + notes/_index.md + raw/ + curated/ + blindspots.md + mastery.md）
 """
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import subprocess
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -72,6 +74,23 @@ def _remove_if_exists(path: Path) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         logger.warning("无法删除旧文件：%s", path)
+
+
+def _rmtree_except_git(root: Path) -> None:
+    """删除目录下所有内容但保留 .git（git diff 审批的基线仓库）。
+
+    full 全量重建会清空 vault；若直接 rmtree 会连 .git 基线一起删掉，
+    导致 preview 的 staged diff 丢失基线对比（git 命令在非 repo 中报错）。
+    """
+    if not root.exists():
+        return
+    for child in root.iterdir():
+        if child.name == ".git":
+            continue
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            _remove_if_exists(child)
 
 
 def _prune_orphan_notes(notes_dir: Path, topic_names: set[str]) -> None:
@@ -255,6 +274,83 @@ def _write_vault_index(vault: Path, has_blindspots: bool) -> None:
     )
 
 
+# ── git diff 审批（人类在环）─────────────────────────────────────────────
+# 移植自 obsidian-knowledge-agent 的 git diff 审批 + CopilotKit 审批卡形态：
+# 导出走「生成预览 diff → 人类审阅 → 批准才落盘 / 放弃则还原」。
+# vault/.git 里维护基线：preview 先把当前状态存档为基线再生成，审阅 staged diff 后
+# commit（批准）或 reset（放弃）。git 不在 PATH 时降级跳过（不阻塞导出）。
+
+
+class GitUnavailableError(RuntimeError):
+    """git 不在 PATH 中；diff 审批降级跳过（不阻塞导出）。"""
+
+
+def _git(vault: Path, *args: str) -> tuple[int | None, str]:
+    """跑 git 命令（cwd=vault，list 参数防路径空格），返回 (rc, stdout)。
+
+    git 不在 PATH 抛 GitUnavailableError（由调用方降级）；命令超时返回 (1, 提示)。
+    """
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(vault),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+    except FileNotFoundError as e:
+        raise GitUnavailableError("git 未安装或不在 PATH") from e
+    except subprocess.TimeoutExpired:
+        return 1, "git 命令超时"
+    return proc.returncode, proc.stdout
+
+
+def _git_add_commit(vault: Path, message: str) -> None:
+    """git add -A + commit（commit 前先设本地 user.name/email 防报错）。
+
+    本地配置只写 vault/.git/config，不污染全局；空仓库/无变更时 commit 失败可容忍（rc≠0 仅日志）。
+    """
+    _git(vault, "config", "user.name", "Cortex")
+    _git(vault, "config", "user.email", "cortex@local")
+    _git(vault, "add", "-A")
+    rc, _ = _git(vault, "commit", "-m", message)
+    if rc != 0:
+        logger.info("git commit 跳过（无变更或空仓库）：%s", vault)
+
+
+def git_init_if_needed(vault: Path) -> None:
+    """非 git 仓库则 git init；并确保 diff 里中文路径可读（core.quotepath=false）。"""
+    rc, _ = _git(vault, "rev-parse", "--git-dir")
+    if rc != 0:
+        _git(vault, "init")
+    _git(vault, "config", "core.quotepath", "false")
+
+
+def git_commit_baseline(vault: Path) -> None:
+    """把当前 vault 状态提交为基线（preview 前锚点，使 diff 只反映本次生成）。"""
+    _git_add_commit(vault, "cortex: vault baseline")
+
+
+def git_commit_export(vault: Path, tier: str = "full") -> None:
+    """批准导出后正式落盘（commit=true）：git add -A + commit。"""
+    _git_add_commit(vault, f"cortex: export obsidian vault ({tier})")
+
+
+def vault_stage_diff(vault: Path) -> tuple[str, str]:
+    """git add -A 后返回 (diff_stat, diff)：`--cached --stat` 文本 + `--cached` 全文（截断 ~8000）。"""
+    _git(vault, "add", "-A")
+    _, stat = _git(vault, "diff", "--cached", "--stat")
+    _, diff = _git(vault, "diff", "--cached")
+    return stat, diff[:8000]
+
+
+def vault_restore(vault: Path) -> None:
+    """放弃未批准改动：reset --hard 回基线 + clean -fd 清本次生成的新未跟踪文件。"""
+    _git(vault, "reset", "--hard")
+    _git(vault, "clean", "-fd")
+
+
 async def generate_vault(db: AsyncSession, tier: str = "full") -> Path:
     """生成 Obsidian 库到 vault/ 目录。
 
@@ -264,13 +360,14 @@ async def generate_vault(db: AsyncSession, tier: str = "full") -> Path:
       - capture：轻量快照（仅 MOC / 掌握度 / 主题笔记，无导航链与分单元索引）
 
     三区分离（借鉴 obsidian-knowledge-agent）：raw/ 原始区 + curated/ 整理区 + 库级 _index.md，
-    只影响输出目录布局；git diff 审批环节留多 Agent 阶段。
+    只影响输出目录布局；git diff 审批见上方「git diff 审批」小节（full 重建保留 .git 基线）。
     """
     tier = tier if tier in TIERS else "full"
     full = tier == "full"
     vault = settings.data_dir / "vault"
     if full:
-        shutil.rmtree(vault, ignore_errors=True)
+        # 保留 vault/.git（git diff 审批基线仓库），只清空其他内容
+        _rmtree_except_git(vault)
     vault.mkdir(parents=True, exist_ok=True)
     (vault / "notes").mkdir(exist_ok=True)
     (vault / "raw").mkdir(exist_ok=True)

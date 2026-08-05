@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { useSpeechInput } from '../hooks/useSpeechInput'
 
 interface EvalResult {
   score: number
@@ -15,6 +16,17 @@ export default function Feynman() {
   const [result, setResult] = useState<EvalResult | null>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const speech = useSpeechInput()
+  const prevListeningRef = useRef(speech.listening)
+
+  // 录音结束（listening true→false）时把已识别文本追加到 explanation
+  useEffect(() => {
+    if (prevListeningRef.current && !speech.listening) {
+      const t = speech.transcript.trim()
+      if (t) setExplanation((prev) => (prev ? `${prev}\n${t}` : t))
+    }
+    prevListeningRef.current = speech.listening
+  }, [speech.listening, speech.transcript])
 
   const evaluate = async () => {
     if (!topic.trim() || explanation.trim().length < 5) return
@@ -45,6 +57,33 @@ export default function Feynman() {
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
         />
+        <div className="row" style={{ marginBottom: 8 }}>
+          <button
+            className="btn btn--ghost"
+            style={
+              speech.listening
+                ? {
+                    borderColor: 'var(--danger)',
+                    color: 'var(--danger)',
+                    background: 'rgba(248, 113, 113, 0.1)',
+                    animation: 'thinkPulse 1s ease-in-out infinite',
+                  }
+                : undefined
+            }
+            onClick={() => (speech.listening ? speech.stop() : speech.start())}
+            disabled={!speech.supported}
+            title={
+              !speech.supported
+                ? '当前浏览器不支持语音输入，请使用 Chrome / Edge'
+                : speech.listening
+                  ? '点击停止录音'
+                  : '点击开始语音输入（zh-CN）'
+            }
+          >
+            {speech.listening ? '⏹ 录音中…' : '🎤 语音输入'}
+          </button>
+          {speech.error && <span className="error-text">{speech.error}</span>}
+        </div>
         <textarea
           className="input textarea"
           rows={6}

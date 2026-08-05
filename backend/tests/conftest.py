@@ -40,3 +40,15 @@ def app_data_dir() -> str:
     from core.config import settings
 
     return str(settings.data_dir)
+
+
+@pytest.fixture(autouse=True)
+async def _reset_checkpointer():
+    """每测试后关闭 checkpoint 单例（AsyncSqliteSaver 持 aiosqlite 连接绑定事件循环）。
+
+    pytest-asyncio `function` 级循环：单例连接跨测试复用会报 "attached to a different loop"。
+    """
+    yield
+    from services.agent.checkpointer import close_checkpointer
+
+    await close_checkpointer()

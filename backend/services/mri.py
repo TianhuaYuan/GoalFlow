@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -105,8 +106,17 @@ def _extract_json(text: str) -> str:
     return text[start : end + 1]
 
 
-async def run_mri(db: AsyncSession, llm_client: LLMClient | None = None) -> list[dict]:
-    """运行 MRI：聚合错误作答 → 更新盲区画像。返回画像列表。"""
+async def _collect_classified(
+    db: AsyncSession,
+    llm_client: LLMClient | None,
+    *,
+    parallel: bool,
+) -> list[GappedAttempt]:
+    """收集错误作答并逐条分类（run_mri / run_mri_parallel 共享步骤 1-3）。
+
+    `parallel=True` 用 asyncio.gather 并发分类——`_classify_attempt` 只读不入库，
+    并发安全；真正落库在 `_persist_profiles`。
+    """
     # 1. 收集错误作答（score < 0.6）
     attempts_result = await db.execute(
         select(QuizAttempt).where(QuizAttempt.score < 0.6).order_by(QuizAttempt.id)
@@ -122,13 +132,22 @@ async def run_mri(db: AsyncSession, llm_client: LLMClient | None = None) -> list
     )
     qmap = {q.id: q for q in questions}
 
-    # 3. 逐条分类（并行无依赖，顺序执行即可，量小）
-    classified: list[GappedAttempt] = []
-    for a in attempts:
-        q = qmap.get(a.question_id)
-        if q is None:
-            continue
-        classified.append(await _classify_attempt(a, q, llm_client))
+    pairs = [(a, q) for a in attempts if (q := qmap.get(a.question_id)) is not None]
+    if parallel:
+        return list(
+            await asyncio.gather(
+                *(_classify_attempt(a, q, llm_client) for a, q in pairs)
+            )
+        )
+    return [await _classify_attempt(a, q, llm_client) for a, q in pairs]
+
+
+async def _persist_profiles(
+    db: AsyncSession, classified: list[GappedAttempt]
+) -> list[dict]:
+    """按缺口类别聚合 + 更新/创建盲区画像（run_mri / run_mri_parallel 共享步骤 4-5）。"""
+    if not classified:
+        return []
 
     # 4. 按缺口类别聚合
     grouped: dict[str, list[GappedAttempt]] = {}
@@ -180,6 +199,21 @@ async def run_mri(db: AsyncSession, llm_client: LLMClient | None = None) -> list
         await db.refresh(p)
 
     return [profile_to_dict(p) for p in profiles]
+
+
+async def run_mri(db: AsyncSession, llm_client: LLMClient | None = None) -> list[dict]:
+    """运行 MRI：聚合错误作答 → 更新盲区画像。返回画像列表。（分类顺序执行）"""
+    classified = await _collect_classified(db, llm_client, parallel=False)
+    return await _persist_profiles(db, classified)
+
+
+async def run_mri_parallel(db: AsyncSession, llm_client: LLMClient | None = None) -> list[dict]:
+    """run_mri 的并行版：分类阶段 asyncio.gather（分类只读无副作用，并发安全）。
+
+    供 PatternMiner worker 使用；`run_mri` 保持顺序行为不动。
+    """
+    classified = await _collect_classified(db, llm_client, parallel=True)
+    return await _persist_profiles(db, classified)
 
 
 def profile_to_dict(p: BlindspotProfile) -> dict:

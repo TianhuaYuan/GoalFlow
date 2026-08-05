@@ -1,8 +1,9 @@
-"""Meta-Coach 自我进化（Reflexion 三阶段：反思 → 演化 → 新版本）。
+"""Meta-Coach 自我进化（Reflexion 三阶段：反思 → 自我批判 → 自我修正）。
 
 借鉴 tutor-mcp 的设计：教学策略参数化 + 版本化（可回滚）+ 元认知循环。
-- LLM 可用：反思近期数据，给出策略改进（JSON）
-- 无 LLM：规则演化（数据驱动的确定性策略调整）
+- LLM 可用：**Reflexion 循环**——反思草稿 → 自我批判（对照画像/数据找矛盾遗漏）→
+  自我修正（依批判重出策略），最多 REFLEXION_MAX_ROUNDS 轮，修正版才采纳；
+- 无 LLM：规则演化（数据驱动的确定性策略调整）+ 确定性参数钳制（_clamp_policy）
 - 落库 coach_policies：旧版本归档，新版本 active
 
 三层记忆 → 学习者画像（借鉴 feynman-tutor references/note-management.md 的三层笔记结构）：
@@ -48,6 +49,31 @@ DEFAULT_POLICY = {
 EVIDENCE_THRESHOLD = 2
 # 学习者画像在策略 content 中的 additive 字段名
 LEARNER_PROFILE_KEY = "learner_profile"
+# Reflexion 循环轮数：每轮 = 1 反思草稿 + 1 自我批判/修正（Reflexion 三阶段）
+REFLEXION_MAX_ROUNDS = 2
+# 策略参数取值范围（确定性自我修正用：越界钳制）
+_POLICY_RANGES = {
+    "task_volume_per_day": (1, 6),
+    "review_frequency": (1, 5),
+    "strengthen_multiplier": (1, 3),
+    "quiz_per_week": (1, 6),
+}
+
+
+def _clamp_policy(policy: dict) -> dict:
+    """确定性自我修正：参数越界钳制 + 非法字段剔除。
+
+    Reflexion 的 correction 兜底——LLM/规则输出越界（如任务量 0 或 999）
+    一律钳回合理区间；仅保留四个策略参数键（learner_profile 由调用方补加）。
+    """
+    out: dict = {}
+    for key, (lo, hi) in _POLICY_RANGES.items():
+        v = policy.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[key] = max(lo, min(hi, int(v)))
+        else:
+            out[key] = DEFAULT_POLICY[key]
+    return out
 
 
 def _extract_json(text: str) -> dict:
@@ -290,12 +316,94 @@ def _rule_based_evolve(stats: dict) -> tuple[dict, str]:
     return policy, "；".join(rationale) or "数据正常，维持当前策略"
 
 
+def _reflexion_phase1_prompt(current_policy: dict, profile: dict, stats: dict) -> str:
+    """Reflexion 阶段一（反思）：基于数据产出策略草稿。"""
+    return (
+        "你是学习教练。基于近期学习数据反思并改进教学策略。只输出 JSON：\n"
+        '{"rationale": "反思一句话", "suggested_policy": {"task_volume_per_day": 整数, '
+        '"review_frequency": 整数, "strengthen_multiplier": 整数, "quiz_per_week": 整数}}\n\n'
+        f"当前策略：{json.dumps(current_policy, ensure_ascii=False)}\n"
+        f"学习者画像（三层记忆）：{json.dumps(profile, ensure_ascii=False)}\n"
+        f"近期数据：{json.dumps(stats, ensure_ascii=False)}"
+    )
+
+
+def _reflexion_phase2_prompt(
+    draft: dict, draft_rationale: str, profile: dict, stats: dict
+) -> str:
+    """Reflexion 阶段二（自我批判 + 自我修正）：批判草稿并给出修正版。
+
+    批判依据 = 成功/失败信号（答对率/弱项/掌握度）与学习者画像——找出草稿
+    与数据/画像的矛盾或遗漏（如未应对弱项、任务量与能力不匹配、参数越界）。
+    """
+    return (
+        "你是严谨的学习策略评审。以下策略草案可能有问题。请：\n"
+        "1. 批判草案与学习者画像、近期数据的匹配度，指出遗漏或矛盾\n"
+        "   （例如：弱项多却未加强加密；答对率低却任务量过大；参数越界）；\n"
+        "2. 依据批判给出修正后的策略。\n"
+        "只输出 JSON：{\"critique\": \"批判要点\", \"rationale\": \"最终理由\", "
+        "\"suggested_policy\": {四个策略参数}}\n\n"
+        f"草案：{json.dumps(draft, ensure_ascii=False)}\n"
+        f"草案理由：{draft_rationale}\n"
+        f"学习者画像：{json.dumps(profile, ensure_ascii=False)}\n"
+        f"近期数据：{json.dumps(stats, ensure_ascii=False)}"
+    )
+
+
+async def _llm_reflexion(
+    llm_client: LLMClient, current_policy: dict, profile: dict, stats: dict
+) -> tuple[dict, str, int]:
+    """Reflexion 三阶段循环：反思草稿 → 自我批判 → 自我修正，最多 N 轮。
+
+    返回 (suggested, rationale, rounds)；LLM 任一步失败抛异常，调用方回退规则演化。
+    """
+    suggested = dict(current_policy)
+    rationale = ""
+    for _ in range(1, REFLEXION_MAX_ROUNDS + 1):
+        # 阶段一：反思 → 草稿
+        content, _ = await llm_client.chat(
+            [
+                {"role": "system", "content": "你是结构化 JSON 输出器，只输出 JSON。"},
+                {
+                    "role": "user",
+                    "content": _reflexion_phase1_prompt(current_policy, profile, stats),
+                },
+            ],
+            temperature=0.4,
+        )
+        data = _extract_json(content)
+        draft = data.get("suggested_policy", {})
+        draft_rationale = str(data.get("rationale", ""))
+        if not isinstance(draft, dict):
+            raise ValueError("反思草稿不是对象")
+        # 阶段二：自我批判 + 自我修正
+        content2, _ = await llm_client.chat(
+            [
+                {"role": "system", "content": "你是结构化 JSON 输出器，只输出 JSON。"},
+                {
+                    "role": "user",
+                    "content": _reflexion_phase2_prompt(
+                        draft, draft_rationale, profile, stats
+                    ),
+                },
+            ],
+            temperature=0.3,
+        )
+        data2 = _extract_json(content2)
+        revised = data2.get("suggested_policy", {})
+        suggested = revised if isinstance(revised, dict) else draft
+        rationale = str(data2.get("rationale") or data2.get("critique") or draft_rationale)
+    return suggested, rationale, REFLEXION_MAX_ROUNDS
+
+
 async def evolve_policy(
     db: AsyncSession,
     llm_client: LLMClient | None = None,
 ) -> CoachPolicy:
     """Reflexion 演化：产出新版本策略并激活。
 
+    Reflexion 三阶段（LLM 路径）：反思草稿 → 自我批判 → 自我修正，修正版才采纳；
+    无 LLM 走规则演化，两者都过 _clamp_policy 确定性钳制（correction 兜底）。
     三层学习者画像（feynman-tutor note-management）随每次演化合并新观察，
     达到 ≥ EVIDENCE_THRESHOLD 条独立证据才升级为稳定模式；画像以 additive 字段
     「learner_profile」写入策略 content，既有参数键与返回结构保持兼容。
@@ -317,34 +425,20 @@ async def evolve_policy(
     used_llm = False
 
     if llm_client is not None:
-        prompt = (
-            "你是学习教练。基于近期学习数据反思并改进教学策略。只输出 JSON：\n"
-            '{"rationale": "反思一句话", "suggested_policy": {"task_volume_per_day": 整数, '
-            '"review_frequency": 整数, "strengthen_multiplier": 整数, "quiz_per_week": 整数}}\n\n'
-            f"当前策略：{json.dumps(current_policy, ensure_ascii=False)}\n"
-            f"学习者画像（三层记忆）：{json.dumps(profile, ensure_ascii=False)}\n"
-            f"近期数据：{json.dumps(stats, ensure_ascii=False)}"
-        )
         try:
-            content, _ = await llm_client.chat(
-                [
-                    {"role": "system", "content": "你是结构化 JSON 输出器，只输出 JSON。"},
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=0.4,
+            # Reflexion 三阶段：反思草稿 → 自我批判 → 自我修正，修正版才采纳
+            suggested, rationale, _rounds = await _llm_reflexion(
+                llm_client, current_policy, profile, stats
             )
-            data = _extract_json(content)
-            rationale = str(data.get("rationale", ""))
-            suggested = data.get("suggested_policy", {})
             used_llm = True
         except Exception as e:  # noqa: BLE001
-            logger.warning("LLM 策略演化失败，走规则: %s", e)
+            logger.warning("LLM Reflexion 失败，走规则演化: %s", e)
 
     if not used_llm:
         suggested, rationale = _rule_based_evolve(stats)
 
-    if not isinstance(suggested, dict):
-        suggested = {}
+    # 确定性自我修正：参数越界钳制（Reflexion correction 兜底，两路径都过）
+    suggested = _clamp_policy(suggested)
     # 学习者画像：additive 字段写入策略内容（保持既有参数键兼容）
     suggested[LEARNER_PROFILE_KEY] = profile
 

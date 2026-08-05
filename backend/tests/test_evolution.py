@@ -29,6 +29,43 @@ async def test_rule_based_evolution(client):
     assert listing[-1]["status"] == "archived"
 
 
+async def test_reflexion_llm_loop(client):
+    """Reflexion 三阶段：LLM 出草稿 → 自我批判 → 修正版才被采纳。
+
+    验证：批判修正后的 suggested_policy（strengthen_multiplier=2）覆盖草稿，
+    且确定性钳制生效（越界参数被 _clamp_policy 拉回）。
+    """
+    from core.database import AsyncSessionLocal
+    from services.meta_coach import evolve_policy
+    from tests.fakes import ScriptedLLM
+
+    # 顺序关键：phase1 无 "critique" 命中 "suggested_policy"（草稿）；
+    # phase2 有 "critique" 命中修正版。两轮循环共 4 次 chat，命中同一 script。
+    llm = ScriptedLLM(
+        script={
+            '"critique"': (
+                '{"critique": "弱项多却未加强加密", '
+                '"rationale": "修正：加强弱项", '
+                '"suggested_policy": {"task_volume_per_day": 999, "review_frequency": 2, '
+                '"strengthen_multiplier": 2, "quiz_per_week": 3}}'
+            ),
+            '"suggested_policy"': (
+                '{"rationale": "草稿", '
+                '"suggested_policy": {"task_volume_per_day": 3, "review_frequency": 2, '
+                '"strengthen_multiplier": 1, "quiz_per_week": 3}}'
+            ),
+        }
+    )
+    async with AsyncSessionLocal() as db:
+        policy = await evolve_policy(db, llm_client=llm)
+    # 修正版被采纳（不是草稿：strengthen_multiplier 1 → 2）
+    assert policy.content["strengthen_multiplier"] == 2
+    # 修正版越界值被确定性钳制（999 → 6）
+    assert policy.content["task_volume_per_day"] == 6
+    # learner_profile additive 字段保留
+    assert "learner_profile" in policy.content
+
+
 async def test_weekly_report_triggers_evolution(client):
     """周报触发策略演化。"""
     resp = await client.get("/api/reports/weekly")

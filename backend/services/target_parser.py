@@ -11,7 +11,7 @@ from services.llm.client import LLMClient
 logger = logging.getLogger(__name__)
 
 _PARSE_PROMPT = """把用户的自然语言学习目标解析为结构化数据。只输出 JSON：
-{{"title": "简短标题（≤20字）", "description": "完整目标描述", "deadline": "YYYY-MM-DD 或空字符串"}}
+{{"title": "简短标题（≤20字）", "description": "完整目标描述", "deadline": "YYYY-MM-DD 或空字符串", "acceptance_criteria": "自然语言验收标准：达到什么程度算完成（可量化，如通过 XX 认证 / 掌握 XX 并独立完成 XX）"}}
 用户输入：{text}
 """
 
@@ -45,8 +45,9 @@ async def parse_target_text(text: str, llm_client: LLMClient | None = None) -> d
                 "title": title,
                 "description": str(data.get("description", "")).strip() or text,
                 "deadline": str(data.get("deadline", "")).strip() or None,
+                "acceptance_criteria": str(data.get("acceptance_criteria", "")).strip() or None,
             }
         except Exception as e:  # noqa: BLE001
             logger.warning("目标解析失败，回退: %s", e)
 
-    return {"title": text[:28], "description": text, "deadline": None}
+    return {"title": text[:28], "description": text, "deadline": None, "acceptance_criteria": None}

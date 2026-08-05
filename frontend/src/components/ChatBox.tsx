@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, consumeSSE } from '../api'
+import { useAutoScroll } from '../hooks/useAutoScroll'
+import { useSmoothText } from '../hooks/useSmoothText'
+import { MarkdownText } from './MarkdownText'
+import { useSpeechInput } from '../hooks/useSpeechInput'
 
 interface Conv {
   id: number
@@ -119,13 +123,13 @@ function ThinkBlock({ thinking, streaming }: { thinking: string; streaming?: boo
   )
 }
 
-/** 消息正文渲染：推理块与正文分离展示。 */
+/** 消息正文渲染：推理块与正文分离展示（markdown 渲染）。 */
 function BubbleContent({ content }: { content: string }) {
   const { thinking, body } = parseThink(content)
   return (
     <>
       {thinking && <ThinkBlock thinking={thinking} />}
-      {body}
+      {body ? <MarkdownText>{body}</MarkdownText> : null}
     </>
   )
 }
@@ -150,7 +154,25 @@ export default function ChatBox() {
   const epochRef = useRef<string | null>(null)
   const lastSeqRef = useRef(-1)
   const thinkState = useRef<ThinkState>({ ...EMPTY_THINK })
-  const bottomRef = useRef<HTMLDivElement>(null)
+  // rAF 打字机平滑（精简自 assistant-ui useSmooth）：只对"流式中"的正文平滑
+  const smoothBody = useSmoothText(draftBody, streaming)
+  // 自动吸底 + 用户滚动锁定（精简自 lobe-chat useAutoScroll）
+  const { ref: bodyRef, handleScroll, resetScrollLock } = useAutoScroll<HTMLDivElement>({
+    deps: [messages, smoothBody, draftThinking],
+    enabled: open,
+  })
+
+  const speech = useSpeechInput()
+  const prevListeningRef = useRef(speech.listening)
+
+  // 录音结束（listening true→false）时把已识别文本填入输入框
+  useEffect(() => {
+    if (prevListeningRef.current && !speech.listening) {
+      const t = speech.transcript.trim()
+      if (t) setInput((prev) => (prev.trim() ? `${prev.trim()} ${t}` : t))
+    }
+    prevListeningRef.current = speech.listening
+  }, [speech.listening, speech.transcript])
 
   const stopGenerate = () => {
     abortRef.current?.abort()
@@ -188,6 +210,7 @@ export default function ChatBox() {
     }
     setDraftBody('')
     setDraftThinking('')
+    resetScrollLock()
   }
 
   const newConv = async () => {
@@ -248,32 +271,13 @@ export default function ChatBox() {
     const controller = new AbortController()
     abortRef.current = controller
     try {
-      const resp = await fetch(`/api/conversations/${convId}/chat`, {
+      // 统一走 consumeSSE（从 ChatBox 抽出）：event 类型回退 data.type，行为逐字等价
+      await consumeSSE(`/conversations/${convId}/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: text }),
+        body: { content: text },
         signal: controller.signal,
+        onEvent: (_type, data) => handleEvent(data),
       })
-      const reader = resp.body!.getReader()
-      const decoder = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buf += decoder.decode(value, { stream: true })
-        const lines = buf.split('\n')
-        buf = lines.pop() ?? ''
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          let evt: Record<string, unknown>
-          try {
-            evt = JSON.parse(line.slice(6))
-          } catch {
-            continue
-          }
-          handleEvent(evt)
-        }
-      }
     } catch (err) {
       const aborted = (err as Error).name === 'AbortError'
       const think = thinkState.current
@@ -296,10 +300,6 @@ export default function ChatBox() {
   useEffect(() => {
     if (open) loadConvs()
   }, [open])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, draftBody, draftThinking, open])
 
   return (
     <>
@@ -334,7 +334,7 @@ export default function ChatBox() {
             ))}
           </div>
 
-          <div className="chat-panel__body">
+          <div className="chat-panel__body" ref={bodyRef} onScroll={handleScroll}>
             {loading && <div className="muted">加载中…</div>}
             {!loading && messages.length === 0 && (
               <div className="muted chat-hint">
@@ -346,17 +346,40 @@ export default function ChatBox() {
                 <BubbleContent content={m.content} />
               </div>
             ))}
-            {streaming && (draftBody || draftThinking) && (
+            {streaming && (smoothBody || draftThinking) && (
               <div className="bubble bubble--assistant bubble--streaming">
                 {draftThinking && <ThinkBlock thinking={draftThinking} streaming />}
-                {draftBody}
-                {draftBody ? '▌' : ''}
+                {smoothBody ? <MarkdownText>{smoothBody}</MarkdownText> : null}
+                {smoothBody ? '▌' : ''}
               </div>
             )}
-            <div ref={bottomRef} />
           </div>
 
           <div className="chat-panel__input">
+            <button
+              className="btn btn--ghost"
+              style={
+                speech.listening
+                  ? {
+                      borderColor: 'var(--danger)',
+                      color: 'var(--danger)',
+                      background: 'rgba(248, 113, 113, 0.1)',
+                      animation: 'thinkPulse 1s ease-in-out infinite',
+                    }
+                  : undefined
+              }
+              onClick={() => (speech.listening ? speech.stop() : speech.start())}
+              disabled={!speech.supported || streaming || !convId}
+              title={
+                !speech.supported
+                  ? '当前浏览器不支持语音输入，请使用 Chrome / Edge'
+                  : speech.listening
+                    ? '点击停止录音'
+                    : '点击开始语音输入（zh-CN）'
+              }
+            >
+              {speech.listening ? '⏹' : '🎤'}
+            </button>
             <input
               className="input"
               placeholder="输入你的问题…（Enter 发送）"

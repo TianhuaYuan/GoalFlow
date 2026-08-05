@@ -12,12 +12,37 @@ from typing import Any, AsyncIterator
 
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.circuit_breaker import CircuitBreaker
+from core.config import settings
 from core.retry import RetryBudget, with_retry
+from models.provider import LLMProvider
 
 # 移植自 NextChat getModelProvider：`split(/@(?!.*@)/)` 按最后一个 @ 切分
 _MODEL_PROVIDER_SPLIT_RE = re.compile(r"@(?!.*@)")
+
+
+async def get_llm_client(db: AsyncSession) -> LLMClient | None:
+    """从 providers 表解析 active provider → 共享 LLMClient。
+
+    替代各 router 重复内联的 active-provider 解析（materials.py/quiz.py 各有同构实现）：
+    - 无 active provider → 返回 None（调用方走各自确定性 fallback）
+    - timeout 接 settings.llm_timeout_seconds（原内联实现丢失了该配置）
+
+    设计思路同 cr-agent core/llm.py get_chat_client：统一解析入口，worker/router 直接取用。
+    """
+    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
+    provider = result.scalars().first()
+    if provider is None:
+        return None
+    return LLMClient(
+        base_url=provider.base_url,
+        api_key=provider.api_key,
+        model=provider.model,
+        timeout=settings.llm_timeout_seconds,
+    )
 
 
 def parse_model_provider(model_with_provider: str) -> tuple[str, str | None]:
