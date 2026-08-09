@@ -34,8 +34,11 @@
 
 @layer base {
   html {
-    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    word-break: break-word;
+    scroll-behavior: smooth;
   }
 
   body {
@@ -43,7 +46,13 @@
     min-height: 100vh;
     background: var(--bg);
     color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
   }
+
+  button, a, input, textarea, select { font: inherit; }
+  button { cursor: pointer; }
+  ::selection { color: var(--bg); background: var(--primary); }
 
   #root {
     min-height: 100vh;

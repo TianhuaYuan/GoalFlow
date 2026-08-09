@@ -1,16 +1,16 @@
 import {
-  LayoutDashboard,
-  Sparkles,
-  Route,
-  ListTodo,
-  FileQuestion,
-  RefreshCw,
-  Lightbulb,
-  BookOpen,
-  Network,
   BarChart3,
+  BookOpen,
   Download,
+  FileQuestion,
+  Lightbulb,
+  ListTodo,
+  MessageSquare,
+  Network,
+  RefreshCw,
+  Route,
   Settings,
+  Sparkles,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -21,18 +21,40 @@ export interface NavItem {
   end?: boolean
 }
 
-// 主导航：12 个功能页。图标栏与可拖拽侧栏共用此配置，保证两处状态一致。
-export const NAV: NavItem[] = [
-  { to: '/', label: '概览', icon: LayoutDashboard, end: true },
-  { to: '/agent', label: 'Agent', icon: Sparkles },
-  { to: '/roadmap', label: '路线', icon: Route },
-  { to: '/tasks', label: '任务', icon: ListTodo },
-  { to: '/quiz', label: '自测', icon: FileQuestion },
-  { to: '/revision', label: '复习', icon: RefreshCw },
-  { to: '/feynman', label: '费曼', icon: Lightbulb },
-  { to: '/materials', label: '知识库', icon: BookOpen },
-  { to: '/skills', label: '图谱', icon: Network },
-  { to: '/insights', label: '洞察', icon: BarChart3 },
-  { to: '/export', label: '导出', icon: Download },
-  { to: '/settings', label: '设置', icon: Settings },
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: '工作区',
+    items: [
+      { to: '/', label: '聊天', icon: MessageSquare, end: true },
+      { to: '/agent', label: 'Agent Studio', icon: Sparkles },
+      { to: '/dashboard', label: '学习概览', icon: BarChart3 },
+      { to: '/roadmap', label: '学习路线', icon: Route },
+      { to: '/tasks', label: '今日任务', icon: ListTodo },
+    ],
+  },
+  {
+    label: '学习工具',
+    items: [
+      { to: '/quiz', label: '自测', icon: FileQuestion },
+      { to: '/revision', label: '复习队列', icon: RefreshCw },
+      { to: '/feynman', label: '费曼讲解', icon: Lightbulb },
+      { to: '/materials', label: '知识库', icon: BookOpen },
+    ],
+  },
+  {
+    label: '观察与设置',
+    items: [
+      { to: '/skills', label: '技能图谱', icon: Network },
+      { to: '/insights', label: '认知洞察', icon: BarChart3 },
+      { to: '/export', label: '数据导出', icon: Download },
+      { to: '/settings', label: '设置', icon: Settings },
+    ],
+  },
 ]
+
+export const NAV = NAV_GROUPS.flatMap((group) => group.items)

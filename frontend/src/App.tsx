@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import './App.css'
 import { AppShell } from './components/layout/AppShell'
 import AgentStudio from './pages/AgentStudio'
+import ChatPage from './pages/ChatPage'
 import Dashboard from './pages/Dashboard'
 import Export from './pages/Export'
 import Feynman from './pages/Feynman'
@@ -18,7 +19,8 @@ export default function App() {
   return (
     <AppShell>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/" element={<ChatPage />} />
+        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/agent" element={<AgentStudio />} />
         <Route path="/roadmap" element={<Roadmap />} />
         <Route path="/tasks" element={<Tasks />} />

@@ -136,8 +136,8 @@ function BubbleContent({ content }: { content: string }) {
 }
 
 /** 全局对话浮动框（有上下文问答）—— 右下角唤起，SSE 流式渲染。 */
-export default function ChatBox() {
-  const [open, setOpen] = useState(false)
+export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
+  const [open, setOpen] = useState(fullPage)
   const [convs, setConvs] = useState<Conv[]>([])
   const [convId, setConvId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Msg[]>([])
@@ -160,7 +160,7 @@ export default function ChatBox() {
   // 自动吸底 + 用户滚动锁定（精简自 lobe-chat useAutoScroll）
   const { ref: bodyRef, handleScroll, resetScrollLock } = useAutoScroll<HTMLDivElement>({
     deps: [messages, smoothBody, draftThinking],
-    enabled: open,
+    enabled: open || fullPage,
   })
 
   const speech = useSpeechInput()
@@ -193,6 +193,11 @@ export default function ChatBox() {
       setConvs(r.conversations)
       const target = pickId ?? (r.conversations.length ? r.conversations[0].id : null)
       if (target) await selectConv(target)
+      else {
+        const created = await api.post<{ conversation: Conv }>('/conversations', {})
+        setConvs([created.conversation])
+        await selectConv(created.conversation.id)
+      }
     } catch {
       /* 后端未起 */
     }
@@ -299,108 +304,62 @@ export default function ChatBox() {
   }
 
   useEffect(() => {
-    if (open) loadConvs()
-  }, [open])
+    if (open || fullPage) loadConvs()
+  }, [open, fullPage])
+
+  const chatPanel = (
+    <div className={`chat-panel${fullPage ? ' chat-panel--page' : ''}`}>
+      <div className="chat-panel__head">
+        <div className="chat-panel__title"><span className="chat-panel__orb"><MessageSquare size={16} /></span><span><strong>Cortex</strong><small>上下文学习助手 · 本地运行</small></span></div>
+        <div className="row">
+          <span className="chat-panel__context">画像 · 盲点 · 知识库</span>
+          <button className="btn btn--sm btn--ghost" onClick={newConv}>新对话</button>
+          {!fullPage && <button className="ow-icon-button" onClick={() => setOpen(false)} aria-label="关闭对话" type="button"><X size={16} /></button>}
+        </div>
+      </div>
+
+      <div className="chat-panel__convs">
+        <span className="chat-panel__convs-label">对话</span>
+        {convs.slice(0, 8).map((c) => (
+          <button key={c.id} className={`chip ${c.id === convId ? 'chip--active' : ''}`} onClick={() => selectConv(c.id)}>{c.title}</button>
+        ))}
+      </div>
+
+      <div className="chat-panel__body" ref={bodyRef} onScroll={handleScroll}>
+        {loading && <div className="muted">加载上下文…</div>}
+        {!loading && messages.length === 0 && (
+          <div className="chat-empty">
+            <div className="chat-empty__orb"><MessageSquare size={24} /></div>
+            <h1>今天想一起解决什么？</h1>
+            <p>我会结合你的学习目标、薄弱点和知识库，给出带上下文的回答。</p>
+            <div className="chat-suggestions"><button onClick={() => setInput('帮我安排今天的学习任务')} type="button">安排今天的学习任务</button><button onClick={() => setInput('分析我最近的认知盲区')} type="button">分析最近的认知盲区</button></div>
+          </div>
+        )}
+        {messages.map((m) => <div key={m.id} className={`bubble bubble--${m.role}`}><BubbleContent content={m.content} /></div>)}
+        {streaming && (smoothBody || draftThinking) && (
+          <div className="bubble bubble--assistant bubble--streaming">
+            {draftThinking && <ThinkBlock thinking={draftThinking} streaming />}
+            {smoothBody ? <MarkdownText>{smoothBody}</MarkdownText> : null}
+            {smoothBody ? '▌' : ''}
+          </div>
+        )}
+      </div>
+
+      <div className="chat-panel__input">
+        <button className={`chat-input__tool${speech.listening ? ' chat-input__tool--recording' : ''}`} onClick={() => (speech.listening ? speech.stop() : speech.start())} disabled={!speech.supported || streaming || !convId} title={!speech.supported ? '当前浏览器不支持语音输入' : '语音输入'} type="button">
+          {speech.listening ? <Square size={16} /> : <Mic size={16} />}
+        </button>
+        <input className="input" placeholder="问 Cortex 一个问题…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} disabled={streaming || !convId} />
+        {streaming ? <button className="chat-send chat-send--stop" onClick={stopGenerate} type="button"><Square size={15} /></button> : <button className="chat-send" onClick={send} disabled={!input.trim() || !convId} type="button"><Send size={15} /></button>}
+      </div>
+      <div className="chat-panel__foot">Cortex 可能会出错，请核对重要信息</div>
+    </div>
+  )
 
   return (
     <>
-      {/* 浮动按钮 */}
-      <button className="chat-fab" onClick={() => setOpen((o) => !o)} aria-label="有上下文问答">
-        {open ? <X size={20} /> : <MessageSquare size={20} />}
-      </button>
-
-      {open && (
-        <div className="chat-panel">
-          <div className="chat-panel__head">
-            <span>
-              <strong>有上下文问答</strong>
-              <span className="muted"> 自动注入画像/薄弱点/知识库</span>
-            </span>
-            <div className="row">
-              <button className="btn btn--sm btn--ghost" onClick={newConv}>
-                新对话
-              </button>
-            </div>
-          </div>
-
-          <div className="chat-panel__convs">
-            {convs.slice(0, 8).map((c) => (
-              <button
-                key={c.id}
-                className={`chip ${c.id === convId ? 'chip--active' : ''}`}
-                onClick={() => selectConv(c.id)}
-              >
-                {c.title}
-              </button>
-            ))}
-          </div>
-
-          <div className="chat-panel__body" ref={bodyRef} onScroll={handleScroll}>
-            {loading && <div className="muted">加载中…</div>}
-            {!loading && messages.length === 0 && (
-              <div className="muted chat-hint">
-                问任何学习问题。职业教练会结合你的画像、当前薄弱点和知识库回答。
-              </div>
-            )}
-            {messages.map((m) => (
-              <div key={m.id} className={`bubble bubble--${m.role}`}>
-                <BubbleContent content={m.content} />
-              </div>
-            ))}
-            {streaming && (smoothBody || draftThinking) && (
-              <div className="bubble bubble--assistant bubble--streaming">
-                {draftThinking && <ThinkBlock thinking={draftThinking} streaming />}
-                {smoothBody ? <MarkdownText>{smoothBody}</MarkdownText> : null}
-                {smoothBody ? '▌' : ''}
-              </div>
-            )}
-          </div>
-
-          <div className="chat-panel__input">
-            <button
-              className="btn btn--ghost"
-              style={
-                speech.listening
-                  ? {
-                      borderColor: 'var(--danger)',
-                      color: 'var(--danger)',
-                      background: 'rgba(248, 113, 113, 0.1)',
-                      animation: 'thinkPulse 1s ease-in-out infinite',
-                    }
-                  : undefined
-              }
-              onClick={() => (speech.listening ? speech.stop() : speech.start())}
-              disabled={!speech.supported || streaming || !convId}
-              title={
-                !speech.supported
-                  ? '当前浏览器不支持语音输入，请使用 Chrome / Edge'
-                  : speech.listening
-                    ? '点击停止录音'
-                    : '点击开始语音输入（zh-CN）'
-              }
-            >
-              {speech.listening ? <Square size={16} /> : <Mic size={16} />}
-            </button>
-            <input
-              className="input"
-              placeholder="输入你的问题…（Enter 发送）"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && send()}
-              disabled={streaming || !convId}
-            />
-            {streaming ? (
-              <button className="btn btn--danger" onClick={stopGenerate}>
-                停止
-              </button>
-            ) : (
-              <button className="btn" onClick={send} disabled={!input.trim() || !convId}>
-                <Send size={16} /> 发送
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {!fullPage && <button className="chat-fab" onClick={() => setOpen((o) => !o)} aria-label="打开 Cortex 对话" type="button">{open ? <X size={20} /> : <MessageSquare size={20} />}</button>}
+      {open && chatPanel}
     </>
   )
 }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowUpRight, CheckCircle2, Clock3, MessageSquare, Orbit, Sparkles, Target as TargetIcon, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import type { Profile, Target, UsageSummary } from '../types'
@@ -41,15 +42,15 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!focus.running) return
-    const t = setInterval(() => setFocus((f) => ({ ...f, seconds: f.seconds + 1 })), 1000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => setFocus((current) => ({ ...current, seconds: current.seconds + 1 })), 1000)
+    return () => clearInterval(timer)
   }, [focus.running])
 
   const endFocus = async () => {
     if (focus.seconds >= 10) {
       try {
         await api.post(`/stats/focus?seconds=${focus.seconds}`)
-        setStats((s) => (s ? { ...s, focus_total_seconds: s.focus_total_seconds + focus.seconds } : s))
+        setStats((current) => current ? { ...current, focus_total_seconds: current.focus_total_seconds + focus.seconds } : current)
       } catch { /* noop */ }
     }
     setFocus({ running: false, seconds: 0 })
@@ -59,143 +60,106 @@ export default function Dashboard() {
     if (!note.trim()) return
     try {
       await api.post('/notes', { content: note.trim() })
-      setNoteMsg('已记下，进入知识库')
+      setNoteMsg('已保存到知识库')
       setNote('')
-    } catch (e) {
-      setNoteMsg((e as Error).message)
+    } catch (error) {
+      setNoteMsg((error as Error).message)
     }
   }
 
   const remindMe = () => {
     if ('Notification' in window) {
-      Notification.requestPermission().then((perm) => {
-        if (perm === 'granted') new Notification('职业教练', { body: '别忘了今天的学习任务哦' })
+      Notification.requestPermission().then((permission) => {
+        if (permission === 'granted') new Notification('Cortex', { body: '今天的学习任务还在等你' })
       })
     }
   }
 
   return (
-    <div className="page">
-      <h2 className="page__title">今日概览</h2>
+    <div className="page ow-home">
+      <section className="ow-home__intro">
+        <div>
+          <span className="ow-eyebrow">PERSONAL LEARNING RUNTIME</span>
+          <h1>今天从哪里开始？</h1>
+          <p>{profile?.nickname ? `${profile.nickname}，` : ''}把注意力放在下一步，Cortex 帮你保留上下文。</p>
+        </div>
+        <div className="ow-home__date"><Clock3 size={14} /> {new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}</div>
+      </section>
 
       {!profile?.onboarding_done && (
-        <div className="callout">
-          首次使用？到 <Link to="/settings">设置</Link> 完成引导（配置 LLM → 设定目标 → 生成路线）。
+        <div className="ow-onboarding-strip">
+          <span className="ow-onboarding-strip__icon"><Sparkles size={16} /></span>
+          <span><strong>先完成你的学习画像</strong><small>配置 Provider、设定目标，Agent 才能开始工作</small></span>
+          <Link to="/settings">去设置 <ArrowUpRight size={14} /></Link>
         </div>
       )}
 
-      <div className="grid-3">
-        <div className="card">
-          <div className="card__label">当前目标</div>
-          <div className="card__value">{target?.title ?? '未设定'}</div>
-        </div>
-        <div className="card">
-          <div className="card__label">
-            累计 token
-            {usage?.alert && <span className="badge badge--warn">预算预警</span>}
+      <section className="ow-home__hero">
+        <div className="ow-home__hero-copy">
+          <span className="ow-eyebrow">CURRENT TRACK</span>
+          <h2>{target?.title ?? '还没有学习主线'}</h2>
+          <p>{target?.description ?? '先设定一个目标，Cortex 会把它拆成可执行的路线和今天的任务。'}</p>
+          <div className="ow-home__hero-actions">
+            <Link className="btn" to={target ? '/roadmap' : '/settings'}>{target ? '继续学习' : '设定目标'} <ArrowUpRight size={15} /></Link>
+            <Link className="ow-text-link" to="/agent">打开 Agent Studio <ArrowUpRight size={14} /></Link>
           </div>
-          <div className="card__value">{usage ? usage.total_tokens.toLocaleString() : '—'}</div>
-          {usage && usage.budget > 0 && (
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-              预算 {usage.budget.toLocaleString()} · 已用 {usage.budget_used_percent}%
-            </div>
-          )}
         </div>
-        <div className="card">
-          <div className="card__label">学习画像</div>
-          <div className="card__value">{profile?.nickname || '未填写'}</div>
-        </div>
-      </div>
+        <div className="ow-home__hero-orbit"><Orbit size={116} strokeWidth={0.8} /><i /><i /><i /></div>
+      </section>
 
-      <div className="card">
-        <h3>常用操作</h3>
-        <div className="action-row">
-          <Link className="btn" to="/roadmap">生成学习路线</Link>
-          <Link className="btn btn--ghost" to="/tasks">今日任务</Link>
-          <button className="btn btn--ghost" onClick={remindMe}>
-            开启提醒
-          </button>
-        </div>
-      </div>
+      <section className="ow-metric-grid" aria-label="学习概览">
+        <Metric label="已完成任务" value={report ? String(report.tasks_done) : '—'} note="今日" icon={<CheckCircle2 size={16} />} />
+        <Metric label="连续学习" value={`${stats?.streak ?? 0}`} note="天" icon={<Zap size={16} />} />
+        <Metric label="认知盲区" value={report ? String(report.blindspot_count) : '—'} note="待处理" icon={<TargetIcon size={16} />} />
+        <Metric label="Token 用量" value={usage ? usage.total_tokens.toLocaleString() : '—'} note={usage ? `${usage.budget_used_percent}% 预算` : '本月'} icon={<Sparkles size={16} />} />
+      </section>
 
-      {report && (
-        <div className="card">
-          <div className="page__head">
-            <h3>每日复盘</h3>
-            <span className="muted">{report.date}</span>
-          </div>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 16 }}>
-            <div>
-              <div className="card__label">完成任务</div>
-              <div className="card__value">{report.tasks_done}</div>
-            </div>
-            <div>
-              <div className="card__label">答题正确率</div>
-              <div className="card__value">
-                {report.correct_rate == null ? '—' : `${Math.round(report.correct_rate * 100)}%`}
+      <div className="ow-home-grid">
+        <section className="card ow-home-panel">
+          <div className="ow-panel-heading"><div><span className="ow-eyebrow">DAILY REVIEW</span><h3>今天的复盘</h3></div><Link to="/insights" className="ow-text-link">查看洞察 <ArrowUpRight size={14} /></Link></div>
+          {report ? (
+            <>
+              <div className="ow-review-stats">
+                <div><strong>{report.tasks_done}</strong><span>完成任务</span></div>
+                <div><strong>{report.correct_rate == null ? '—' : `${Math.round(report.correct_rate * 100)}%`}</strong><span>答题正确率</span></div>
+                <div><strong>{report.reviews}</strong><span>复习次数</span></div>
               </div>
-            </div>
-            <div>
-              <div className="card__label">复习</div>
-              <div className="card__value">{report.reviews}</div>
-            </div>
-            <div>
-              <div className="card__label">盲区</div>
-              <div className="card__value">{report.blindspot_count}</div>
-            </div>
+              <div className="ow-review-note"><span className="ow-review-note__line" />{report.suggestions[0] ?? '保持节奏，完成今天的下一项任务。'}</div>
+            </>
+          ) : <div className="ow-empty-block">完成一些学习活动后，这里会出现你的每日复盘。</div>}
+        </section>
+
+        <section className="card ow-home-panel ow-home-panel--focus">
+          <div className="ow-panel-heading"><div><span className="ow-eyebrow">FOCUS TIMER</span><h3>专注一小段</h3></div><Clock3 size={16} className="ow-panel-icon" /></div>
+          <div className="ow-focus-time">{focus.running ? `${String(Math.floor(focus.seconds / 60)).padStart(2, '0')}:${String(focus.seconds % 60).padStart(2, '0')}` : '25:00'}</div>
+          <p>{focus.running ? '专注进行中，完成后会记录到学习统计。' : '用一段不被打断的时间，把今天的任务往前推。'}</p>
+          <button className={`btn ${focus.running ? 'btn--danger' : ''}`} onClick={() => focus.running ? endFocus() : setFocus({ running: true, seconds: 0 })}>
+            {focus.running ? '停止并记录' : '开始专注'}
+          </button>
+        </section>
+
+        <section className="card ow-home-panel ow-home-panel--note">
+          <div className="ow-panel-heading"><div><span className="ow-eyebrow">QUICK CAPTURE</span><h3>随手记</h3></div><MessageSquare size={16} className="ow-panel-icon" /></div>
+          <p>把刚想到的东西先放进知识库，之后再整理。</p>
+          <div className="ow-capture-row"><input className="input" value={note} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && saveNote()} placeholder="写下一句话…" /><button className="btn btn--sm" onClick={saveNote} disabled={!note.trim()}>保存</button></div>
+          {noteMsg && <span className="ow-capture-status">{noteMsg}</span>}
+        </section>
+
+        <section className="card ow-home-panel ow-home-panel--links">
+          <div className="ow-panel-heading"><div><span className="ow-eyebrow">SHORTCUTS</span><h3>下一步</h3></div></div>
+          <div className="ow-shortcut-list">
+            <Link to="/tasks"><span><ListDot /> 今日任务</span><ArrowUpRight size={14} /></Link>
+            <Link to="/quiz"><span><ListDot /> 开始一次自测</span><ArrowUpRight size={14} /></Link>
+            <button onClick={remindMe} type="button"><span><ListDot /> 开启每日提醒</span><ArrowUpRight size={14} /></button>
           </div>
-          <ul style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-            {report.suggestions.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="card">
-        <div className="page__head">
-          <h3>激励</h3>
-          <span className="muted">连续打卡 {stats?.streak ?? 0} 天 · 徽章 {stats?.unlocked_count ?? 0}/{stats?.badges?.length ?? 0}</span>
-        </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-          {stats?.badges?.map((b) => (
-            <span key={b.key} className={`badge ${b.unlocked ? '' : 'badge--warn'}`} title={b.description}>
-              {b.unlocked ? '✓ ' : '· '}
-              {b.name}
-            </span>
-          ))}
-        </div>
-        <div className="action-row" style={{ marginTop: 10 }}>
-          <button
-            className="btn btn--sm"
-            onClick={() => (focus.running ? endFocus() : setFocus({ running: true, seconds: 0 }))}
-          >
-            {focus.running ? `专注中 ${focus.seconds}s · 停止并记录` : '⏱ 开始专注计时'}
-          </button>
-          {stats && stats.focus_total_seconds > 0 && (
-            <span className="muted">累计专注 {Math.round(stats.focus_total_seconds / 60)} 分钟</span>
-          )}
-        </div>
-      </div>
-
-      <div className="card">
-        <h3>随手记</h3>
-        <p className="muted">随时记一条 → 自动整理进知识库（Obsidian 输入侧）。</p>
-        <div className="row">
-          <input
-            className="input"
-            style={{ flex: 1 }}
-            placeholder="记点什么…"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && saveNote()}
-          />
-          <button className="btn btn--sm" onClick={saveNote}>
-            记下
-          </button>
-        </div>
-        {noteMsg && <div className="muted">{noteMsg}</div>}
+        </section>
       </div>
     </div>
   )
 }
+
+function Metric({ label, value, note, icon }: { label: string; value: string; note: string; icon: ReactNode }) {
+  return <div className="ow-metric"><span className="ow-metric__icon">{icon}</span><span className="ow-metric__label">{label}</span><strong>{value}</strong><small>{note}</small></div>
+}
+
+function ListDot() { return <i className="ow-shortcut-dot" /> }

@@ -1,175 +1,112 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Menu, PanelRight, X, Zap } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import { Menu, PanelLeft, PanelRight, X } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../../api'
 import type { UsageSummary } from '../../types'
 import { NAV } from './nav'
-import { BrandMark } from './Brand'
-import { IconRail } from './IconRail'
 import { Sidebar } from './Sidebar'
 import { RightPanel } from './RightPanel'
+import { SearchPalette } from './SearchPalette'
 import ChatBox from '../ChatBox'
-import { cn } from '../../lib/cn'
 
-const SIDEBAR_MIN = 200
-const SIDEBAR_MAX = 340
-
-// 应用外壳（Open WebUI 式三栏）：图标栏 + 可拖拽标签侧栏 + 主区 + 学习工作台 + 全局对话。
-// 桌面端三栏常驻；移动端图标栏/侧栏收为底部触发抽屉，主区占满。
 export function AppShell({ children }: { children: ReactNode }) {
+  const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('cortex-sidebar-open') !== 'false')
-  const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const w = Number(localStorage.getItem('cortex-sidebar-w'))
-    return Number.isFinite(w) && w >= SIDEBAR_MIN && w <= SIDEBAR_MAX ? w : 248
-  })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('cortex-right-panel') !== 'false')
   const [usage, setUsage] = useState<UsageSummary | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const current = NAV.find((item) => item.to === location.pathname) ?? NAV.find((item) => item.to === '/')
 
   useEffect(() => {
     localStorage.setItem('cortex-sidebar-open', sidebarOpen ? 'true' : 'false')
   }, [sidebarOpen])
+
   useEffect(() => {
     localStorage.setItem('cortex-right-panel', rightOpen ? 'true' : 'false')
   }, [rightOpen])
+
   useEffect(() => {
     api.get<UsageSummary>('/usage/summary').then(setUsage).catch(() => {})
   }, [])
 
-  const startResize = (e: React.PointerEvent) => {
-    e.preventDefault()
-    const startX = e.clientX
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, sidebarWidth + ev.clientX - startX))
-      setSidebarWidth(next)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen(true)
+      }
     }
-    const onUp = () => {
-      document.removeEventListener('pointermove', onMove)
-      document.removeEventListener('pointerup', onUp)
-      // 用函数式更新拿到最新宽度再持久化
-      setSidebarWidth((w) => {
-        localStorage.setItem('cortex-sidebar-w', String(w))
-        return w
-      })
-    }
-    document.addEventListener('pointermove', onMove)
-    document.addEventListener('pointerup', onUp)
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   return (
-    <div className="flex h-screen overflow-hidden bg-bg text-text">
-      <IconRail onCollapse={() => setSidebarOpen(false)} />
+    <div className="ow-shell">
+      <div className={`ow-desktop-sidebar${sidebarOpen ? '' : ' ow-desktop-sidebar--closed'}`}>
+        <Sidebar onCollapse={() => setSidebarOpen(false)} onSearch={() => setSearchOpen(true)} />
+      </div>
 
-      {sidebarOpen && <Sidebar width={sidebarWidth} onCollapse={() => setSidebarOpen(false)} />}
-
-      {sidebarOpen && (
-        <div
-          onPointerDown={startResize}
-          className="group relative hidden w-1 shrink-0 cursor-col-resize md:block"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="拖拽调整侧栏宽度"
-        >
-          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-primary" />
-        </div>
+      {mobileNavOpen && (
+        <>
+          <button className="ow-drawer-backdrop" onClick={() => setMobileNavOpen(false)} aria-label="关闭导航" />
+          <div className="ow-mobile-sidebar">
+            <Sidebar mobile onCollapse={() => setMobileNavOpen(false)} onSearch={() => { setMobileNavOpen(false); setSearchOpen(true) }} />
+          </div>
+        </>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border bg-surface px-4">
-          <div className="flex items-center gap-2">
+      <div className="ow-main">
+        <header className="ow-topbar">
+          <div className="ow-topbar__left">
             <button
+              className="ow-icon-button ow-mobile-only"
               onClick={() => setMobileNavOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text md:hidden"
-              aria-label="打开菜单"
+              aria-label="打开导航"
+              type="button"
             >
-              <Menu size={20} />
+              <Menu size={18} />
             </button>
-            <span className="text-sm text-muted">职业教练 · 学习教练</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {usage && (
-              <span
-                className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs text-muted sm:inline-flex"
-                title="本月 token 用量"
-              >
-                <Zap size={13} className="text-primary" />
-                {usage.total_tokens.toLocaleString()} tokens
-              </span>
+            {!sidebarOpen && (
+              <button className="ow-icon-button ow-desktop-only" onClick={() => setSidebarOpen(true)} aria-label="展开导航" type="button">
+                <PanelLeft size={18} />
+              </button>
             )}
+            <div className="ow-breadcrumb">
+              <span className="ow-breadcrumb__root">CORTEX</span>
+              <span className="ow-breadcrumb__slash">/</span>
+              <strong>{current?.label ?? '概览'}</strong>
+            </div>
+          </div>
+          <div className="ow-topbar__right">
+            <span className="ow-live-status"><i /> Local runtime</span>
+            <span className="ow-topbar__usage">{usage ? `${usage.total_tokens.toLocaleString()} tokens` : '本地学习空间'}</span>
             <button
-              onClick={() => setRightOpen((o) => !o)}
-              className={cn(
-                'flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
-                rightOpen ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-surface-2 hover:text-text',
-              )}
+              className={`ow-icon-button${rightOpen ? ' ow-icon-button--active' : ''}`}
+              onClick={() => setRightOpen((open) => !open)}
               aria-label="切换学习工作台"
               title="学习工作台"
+              type="button"
             >
-              <PanelRight size={19} />
+              <PanelRight size={18} />
             </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1080px] px-4 py-6 md:px-6">{children}</div>
+        <main className="ow-content">
+          <div className="ow-content__inner">{children}</div>
         </main>
       </div>
 
       <RightPanel open={rightOpen} onClose={() => setRightOpen(false)} />
-      <ChatBox />
+      {location.pathname !== '/' && <ChatBox />}
+      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
 
-      {/* 移动端导航抽屉 */}
-      <AnimatePresence>
-        {mobileNavOpen && (
-          <>
-            <motion.div
-              className="fixed inset-0 z-40 bg-black/50 md:hidden"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileNavOpen(false)}
-            />
-            <motion.aside
-              className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-border bg-surface md:hidden"
-              initial={{ x: -280 }}
-              animate={{ x: 0 }}
-              exit={{ x: -280 }}
-              transition={{ type: 'tween', duration: 0.2 }}
-            >
-              <div className="flex h-[60px] items-center justify-between border-b border-border px-3">
-                <BrandMark />
-                <button
-                  onClick={() => setMobileNavOpen(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text"
-                  aria-label="关闭菜单"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <nav className="flex-1 overflow-y-auto p-2">
-                {NAV.map((n) => (
-                  <NavLink
-                    key={n.to}
-                    to={n.to}
-                    end={n.end}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={({ isActive }) =>
-                      cn(
-                        'mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text',
-                        isActive && 'bg-primary-soft text-primary',
-                      )
-                    }
-                  >
-                    <n.icon size={18} strokeWidth={1.9} className="shrink-0" />
-                    <span className="truncate">{n.label}</span>
-                  </NavLink>
-                ))}
-              </nav>
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
+      {mobileNavOpen && (
+        <button className="ow-mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="关闭导航" type="button">
+          <X size={16} />
+        </button>
+      )}
     </div>
   )
 }

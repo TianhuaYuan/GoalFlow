@@ -24,7 +24,7 @@ export function ThemeToggle() {
     <Dropdown>
       <DropdownTrigger asChild>
         <button
-          className="flex h-10 w-10 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className="ow-theme-toggle"
           aria-label="切换主题"
           title={`主题：${current.label}`}
         >
