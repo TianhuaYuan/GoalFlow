@@ -7,6 +7,7 @@ import type {
   Target,
   TargetProgress,
 } from '../types'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface PlanListItem {
   id: number
@@ -175,8 +176,8 @@ export default function Roadmap() {
   }
 
   return (
-    <div className="page">
-      <h2 className="page__title">学习路线</h2>
+    <div className="page product-page product-page--roadmap">
+      <PageHeader eyebrow="GOAL TO PLAN" title="学习路线" description="把目标、验收标准、研究方向和可执行任务连成一条可校准的路径。" />
 
       <div className="card">
         <div className="row">

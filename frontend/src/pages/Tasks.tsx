@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Task } from '../types'
+import { PageHeader } from '../components/layout/PageHeader'
 
 const TYPE_LABEL: Record<string, string> = {
   learn: '学习',
@@ -40,11 +41,8 @@ export default function Tasks() {
   const doneCount = tasks.filter((t) => t.status === 'done').length
 
   return (
-    <div className="page">
-      <div className="page__head">
-        <h2 className="page__title">今日任务</h2>
-        {overdue > 0 && <span className="badge badge--warn">{overdue} 项逾期</span>}
-      </div>
+    <div className="page product-page product-page--tasks">
+      <PageHeader eyebrow="TODAY / EXECUTION" title="今日任务" description="只保留今天真正需要完成的动作，完成一项就让系统更新后续安排。" meta={overdue > 0 ? <span className="badge badge--warn">{overdue} 项逾期</span> : undefined} />
 
       <div className="card">
         <div className="progress">

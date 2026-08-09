@@ -6,6 +6,7 @@ import { useSmoothText } from '../hooks/useSmoothText'
 import { ApprovalCard } from '../components/agent/ApprovalCard'
 import { Worklog } from '../components/agent/Worklog'
 import type { ToolCallItem } from '../components/agent/ToolCallCard'
+import { PageHeader } from '../components/layout/PageHeader'
 
 type NodeState = 'pending' | 'running' | 'done'
 
@@ -281,13 +282,12 @@ export default function AgentStudio() {
   const nodes = INTENT_NODES[intent] ?? []
 
   return (
-    <div className="page">
-      <div className="page__head">
-        <h2 className="page__title">Agent 编排</h2>
+    <div className="page product-page product-page--agent">
+      <PageHeader eyebrow="AGENT RUNTIME" title="Agent 工作室" description="运行可观测的学习工作流，实时查看 Worker、裁判和人工审批状态。" meta={
         <span className={`agent-status agent-status--${status}`}>
           {STATUS_LABEL[status] ?? status}
         </span>
-      </div>
+      } />
 
       <div className="agent-layout">
         {/* 左栏：intent 选择 + 上下文 */}

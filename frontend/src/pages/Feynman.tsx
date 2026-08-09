@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useSpeechInput } from '../hooks/useSpeechInput'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface EvalResult {
   score: number
@@ -42,12 +43,8 @@ export default function Feynman() {
   }
 
   return (
-    <div className="page">
-      <h2 className="page__title">费曼讲回去</h2>
-      <div className="muted">
-        把刚学的概念讲给 AI 听。评估会检查你是否真正理解（证据化评分：每点带你的原话引用），
-        并标注暴露的认知缺口。
-      </div>
+    <div className="page product-page product-page--feynman">
+      <PageHeader eyebrow="RETRIEVAL PRACTICE" title="费曼讲回去" description="用自己的话解释一个概念，系统按证据评分并标记真正的理解缺口。" />
 
       <div className="card">
         <input

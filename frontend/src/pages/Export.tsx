@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface VaultPreview {
   diff_stat: string
@@ -62,9 +63,8 @@ export default function Export() {
   const discarding = busy === '/api/export/obsidian?commit=false'
 
   return (
-    <div className="page">
-      <h2 className="page__title">数据主权 · 导出</h2>
-      <div className="muted">所有数据都在本地，可以一键带走。Obsidian 库生成后可直接拖进 Obsidian 查看双链图谱。</div>
+    <div className="page product-page product-page--export">
+      <PageHeader eyebrow="DATA OWNERSHIP" title="数据主权与导出" description="数据留在本地。先预览变更，再决定导出、备份或回滚。" />
       {msg && <div className="callout">{msg}</div>}
 
       <div className="card">

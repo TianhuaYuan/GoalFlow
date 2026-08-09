@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import type { Profile, Provider, UsageSummary } from '../types'
 import UsagePanel from '../components/UsagePanel'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface Policy {
   version: number
@@ -112,8 +113,8 @@ export default function Settings() {
   }
 
   return (
-    <div className="page">
-      <h2 className="page__title">设置</h2>
+    <div className="page product-page product-page--settings">
+      <PageHeader eyebrow="RUNTIME CONFIG" title="设置" description="管理学习画像、模型 Provider、用量预算和 Agent 策略。" />
       {msg && <div className="callout">{msg}</div>}
 
       {planQueued && (

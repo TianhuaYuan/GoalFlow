@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface Question {
   id: number
@@ -82,8 +83,8 @@ export default function Quiz() {
   const q = questions[current]
 
   return (
-    <div className="page">
-      <h2 className="page__title">自测判卷</h2>
+    <div className="page product-page product-page--quiz">
+      <PageHeader eyebrow="ACTIVE RECALL" title="自测判卷" description="按知识点生成题目，提交后获得证据化反馈，并自动沉淀到错题复习队列。" />
 
       <div className="card">
         <h3>出题</h3>

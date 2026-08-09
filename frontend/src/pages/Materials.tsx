@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface Material {
   id: number
@@ -122,8 +123,8 @@ export default function Materials() {
   }
 
   return (
-    <div className="page">
-      <h2 className="page__title">知识库</h2>
+    <div className="page product-page product-page--materials">
+      <PageHeader eyebrow="PERSONAL KNOWLEDGE" title="知识库" description="把资料、AI 生成内容和检索结果放到同一个可追溯的学习上下文里。" />
       {msg && <div className="callout">{msg}</div>}
 
       <div className="card">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface RevCard {
   id: number
@@ -37,11 +38,8 @@ export default function Revision() {
   }
 
   return (
-    <div className="page">
-      <div className="page__head">
-        <h2 className="page__title">复习队列</h2>
-        <span className="badge">到期 {cards.length}</span>
-      </div>
+    <div className="page product-page product-page--revision">
+      <PageHeader eyebrow="SPACED REPETITION" title="复习队列" description="优先处理今天到期的卡片，用回忆质量而不是阅读时长决定下一次复习。" meta={<span className="badge">到期 {cards.length}</span>} />
       {msg && <div className="callout">{msg}</div>}
 
       {cards.length === 0 && (

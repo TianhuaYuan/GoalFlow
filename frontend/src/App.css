@@ -1940,3 +1940,67 @@
   .ow-home-grid { grid-template-columns: 1fr; }
   .ow-review-stats { gap: 22px; }
 }
+
+/* Page-level product system: every secondary surface shares same hierarchy. */
+.product-page {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+}
+
+.product-page__header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: 126px;
+  padding: 10px 0 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.product-page__heading { max-width: 700px; }
+.product-page__heading h1 { margin: 7px 0 7px; font-size: clamp(26px, 3vw, 36px); line-height: 1.12; letter-spacing: -0.04em; }
+.product-page__heading p { max-width: 650px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.product-page__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.product-page__meta { color: var(--muted); }
+.product-page > .card { margin-top: 18px; border-color: color-mix(in srgb, var(--border-strong) 72%, transparent); }
+.product-page > .callout { margin-top: 16px; }
+
+.product-page--agent .agent-layout { margin-top: 22px; }
+.product-page--agent > .card { margin-top: 18px; }
+.product-page--agent .agent-side .card { position: sticky; top: 74px; }
+.product-page--export > .card:first-of-type { border-top: 2px solid var(--primary); }
+.product-page--feynman > .card:first-of-type,
+.product-page--quiz > .card:first-of-type { max-width: 780px; margin-right: auto; margin-left: auto; }
+.product-page--feynman .result,
+.product-page--quiz .result { border-left: 3px solid var(--primary); }
+.product-page--insights > .card,
+.product-page--materials > .card,
+.product-page--settings > .card { margin-top: 16px; }
+.product-page--insights > .card:first-of-type { border-top: 2px solid var(--danger); }
+.product-page--roadmap > .card:first-of-type { position: sticky; top: 64px; z-index: 2; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(12px); }
+.product-page--skills > .card:last-child { padding: 0; overflow: hidden; }
+.product-page--tasks .checklist { margin-top: 18px; }
+.product-page--revision > .card { max-width: 860px; margin-right: auto; margin-left: auto; }
+.product-page--settings .form-grid { align-items: end; }
+
+.product-page .card > h3:first-child { margin-top: 0; letter-spacing: -0.02em; }
+.product-page .card > h3:first-child + .muted,
+.product-page .card > h3:first-child + p { max-width: 760px; line-height: 1.65; }
+.product-page .action-row { flex-wrap: wrap; }
+.product-page .input,
+.product-page .select,
+.product-page textarea { border-radius: 8px; }
+.product-page button:focus-visible,
+.product-page input:focus-visible,
+.product-page textarea:focus-visible,
+.product-page select:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 75%, white); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .product-page__header { align-items: flex-start; flex-direction: column; gap: 16px; min-height: 0; padding: 4px 0 20px; }
+  .product-page__actions { justify-content: flex-start; }
+  .product-page__heading h1 { font-size: 28px; }
+  .product-page--agent .agent-side .card,
+  .product-page--roadmap > .card:first-of-type { position: static; }
+  .product-page .row { flex-wrap: wrap; }
+  .product-page .form-grid { grid-template-columns: 1fr; }
+}

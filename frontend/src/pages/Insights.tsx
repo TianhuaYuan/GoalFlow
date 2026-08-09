@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PolarAngleAxis, PolarGrid, Radar, RadarChart, ResponsiveContainer } from 'recharts'
 import { api } from '../api'
 import { useCssVar } from '../theme/useCssVar'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface Blindspot {
   id: number
@@ -103,13 +104,10 @@ export default function Insights() {
   )
 
   return (
-    <div className="page">
-      <div className="page__head">
-        <h2 className="page__title">认知模式洞察</h2>
-        <button className="btn" onClick={analyze} disabled={analyzing}>
+    <div className="page product-page product-page--insights">
+      <PageHeader eyebrow="MRI / BLINDSPOTS" title="认知模式洞察" description="从答题证据中找出反复出现的错误模式，再用迁移探针验证它是否真的被修复。" actions={<button className="btn" onClick={analyze} disabled={analyzing}>
           {analyzing ? '分析中…' : '运行 MRI 分析'}
-        </button>
-      </div>
+        </button>} />
       {msg && <div className="callout">{msg}</div>}
 
       {radarData.length >= 3 && (

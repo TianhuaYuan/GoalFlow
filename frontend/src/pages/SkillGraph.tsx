@@ -15,6 +15,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from '../api'
+import { PageHeader } from '../components/layout/PageHeader'
 
 interface GNode {
   id: string
@@ -145,13 +146,10 @@ export default function SkillGraph() {
   }, [nodes, edges])
 
   return (
-    <div className="page">
-      <div className="page__head">
-        <h2 className="page__title">能力图谱</h2>
-        <button className="btn btn--sm" onClick={seed}>
+    <div className="page product-page product-page--skills">
+      <PageHeader eyebrow="KNOWLEDGE GRAPH" title="能力图谱" description="用依赖关系查看知识结构，用掌握度决定下一步学习优先级。" actions={<button className="btn btn--sm" onClick={seed}>
           从计划播种
-        </button>
-      </div>
+        </button>} />
       {msg && <div className="callout">{msg}</div>}
       {nodes.length === 0 ? (
         <div className="card">
