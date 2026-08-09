@@ -1,208 +1,26 @@
 import { useEffect, useState } from 'react'
+import { ArrowRight, CheckCircle2, ClipboardCheck, XCircle } from 'lucide-react'
 import { api } from '../api'
 import { PageHeader } from '../components/layout/PageHeader'
+import { EmptyState, ErrorState, MetricStrip, Section } from '../components/layout/ProductPrimitives'
 
-interface Question {
-  id: number
-  topic: string
-  question: string
-  options: string[] | null
-  difficulty: number
-  answer?: string
-  explanation?: string
-}
-
-interface GradeResult {
-  score: number
-  feedback: string
-  evaluated_by: string
-  score_points: { point: string; quote: string; score: number; max: number }[]
-  correct_answer: string
-  adaptive: { skill_status: string; mastery_after: number; strengthened_task_ids: number[] }
-}
-
-interface WrongItem {
-  question: Question
-  attempt: { id: number; user_answer: string; score: number; feedback: string }
-}
+interface Question { id: number; topic: string; question: string; options: string[] | null; difficulty: number; answer?: string; explanation?: string }
+interface GradeResult { score: number; feedback: string; evaluated_by: string; score_points: { point: string; quote: string; score: number; max: number }[]; correct_answer: string; adaptive: { skill_status: string; mastery_after: number; strengthened_task_ids: number[] } }
+interface WrongItem { question: Question; attempt: { id: number; user_answer: string; score: number; feedback: string } }
 
 export default function Quiz() {
-  const [topic, setTopic] = useState('')
-  const [count, setCount] = useState(3)
-  const [questions, setQuestions] = useState<Question[]>([])
-  const [current, setCurrent] = useState(0)
-  const [answer, setAnswer] = useState('')
-  const [result, setResult] = useState<GradeResult | null>(null)
-  const [wrongBank, setWrongBank] = useState<WrongItem[]>([])
-  const [msg, setMsg] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const loadWrong = () => {
-    api.get<{ items: WrongItem[] }>('/quiz/wrong-bank').then((r) => setWrongBank(r.items)).catch(() => {})
-  }
-
-  useEffect(loadWrong, [])
-
-  const generate = async () => {
-    if (!topic.trim()) return
-    setBusy(true)
-    setMsg('')
-    try {
-      const r = await api.post<{ questions: Question[] }>('/quiz/generate', { topic: topic.trim(), count })
-      setQuestions(r.questions)
-      setCurrent(0)
-      setResult(null)
-      setAnswer('')
-    } catch (e) {
-      setMsg((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const submit = async () => {
-    if (!answer.trim()) return
-    setBusy(true)
-    try {
-      const q = questions[current]
-      setResult(await api.post<GradeResult>('/quiz/attempts', { question_id: q.id, user_answer: answer }))
-      loadWrong()
-    } catch (e) {
-      setMsg((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const next = () => {
-    setResult(null)
-    setAnswer('')
-    setCurrent((i) => i + 1)
-  }
-
-  const q = questions[current]
-
-  return (
-    <div className="page product-page product-page--quiz">
-      <PageHeader eyebrow="ACTIVE RECALL" title="自测判卷" description="按知识点生成题目，提交后获得证据化反馈，并自动沉淀到错题复习队列。" />
-
-      <div className="card">
-        <h3>出题</h3>
-        <div className="row">
-          <input
-            className="input"
-            style={{ flex: 1 }}
-            placeholder="知识点，如：FastAPI / LangGraph"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-          />
-          <select className="select" value={count} onChange={(e) => setCount(Number(e.target.value))}>
-            {[1, 2, 3, 5].map((n) => (
-              <option key={n} value={n}>{n} 题</option>
-            ))}
-          </select>
-          <button className="btn" onClick={generate} disabled={busy || !topic.trim()}>
-            生成
-          </button>
-        </div>
-        {msg && <div className="error-text">{msg}</div>}
-      </div>
-
-      {q && (
-        <div className="card">
-          <div className="page__head">
-            <h3>
-              第 {current + 1}/{questions.length} 题
-            </h3>
-            <span className="badge">{q.topic}</span>
-          </div>
-          <p className="q-text">{q.question}</p>
-
-          {q.options ? (
-            <div className="options">
-              {q.options.map((opt) => (
-                <button
-                  key={opt}
-                  className={`option${answer === opt[0] ? ' option--selected' : ''}`}
-                  onClick={() => {
-                    setAnswer(opt[0])
-                    setResult(null)
-                  }}
-                >
-                  {opt}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <textarea
-              className="input textarea"
-              placeholder="写下你的答案…"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              rows={4}
-            />
-          )}
-
-          <div className="action-row">
-            <button className="btn" onClick={submit} disabled={busy || !answer.trim()}>
-              提交判卷
-            </button>
-            {result && current < questions.length - 1 && (
-              <button className="btn btn--ghost" onClick={next}>
-                下一题
-              </button>
-            )}
-          </div>
-
-          {result && (
-            <div className={`result ${result.score >= 0.8 ? 'result--pass' : 'result--fail'}`}>
-              <div className="result__head">
-                <strong>得分：{Math.round(result.score * 100)} 分</strong>
-                <span className="muted">判卷方式：{result.evaluated_by === 'llm' ? 'LLM 证据化评分' : '规则比对'}</span>
-              </div>
-              <p>{result.feedback}</p>
-              {result.score_points.length > 0 && (
-                <ul className="points">
-                  {result.score_points.map((p, i) => (
-                    <li key={i} className="point">
-                      <span className={`point__mark ${p.score > 0 ? 'point__mark--ok' : 'point__mark--no'}`}>
-                        {p.score > 0 ? '✓' : '✗'}
-                      </span>
-                      <span>
-                        <strong>{p.point}</strong>
-                        {p.quote && <div className="muted">引用：「{p.quote}」</div>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="result__adaptive">
-                掌握度：{result.adaptive.skill_status}（{Math.round(result.adaptive.mastery_after * 100)}%）
-                {result.adaptive.strengthened_task_ids.length > 0 && ' · 相关任务已加密'}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {wrongBank.length > 0 && (
-        <div className="card">
-          <h3>错题本（{wrongBank.length}）</h3>
-          <div className="list">
-            {wrongBank.map((w) => (
-              <div key={w.question.id} className="list-item list-item--static">
-                <div>
-                  <strong>{w.question.question}</strong>
-                  <div className="muted">
-                    你的答案：{w.attempt.user_answer} · 得分 {Math.round(w.attempt.score * 100)}
-                  </div>
-                  {w.attempt.feedback && <div className="muted">{w.attempt.feedback}</div>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  )
+  const [topic, setTopic] = useState(''); const [count, setCount] = useState(3); const [questions, setQuestions] = useState<Question[]>([]); const [current, setCurrent] = useState(0); const [answer, setAnswer] = useState(''); const [result, setResult] = useState<GradeResult | null>(null); const [wrongBank, setWrongBank] = useState<WrongItem[]>([]); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false)
+  const loadWrong = () => api.get<{ items: WrongItem[] }>('/quiz/wrong-bank').then((response) => setWrongBank(response.items)).catch(() => {})
+  useEffect(() => { loadWrong() }, [])
+  const generate = async () => { if (!topic.trim()) return; setBusy(true); setMessage(''); try { const response = await api.post<{ questions: Question[] }>('/quiz/generate', { topic: topic.trim(), count }); setQuestions(response.questions); setCurrent(0); setAnswer(''); setResult(null) } catch (e) { setMessage((e as Error).message || '题目生成失败') } finally { setBusy(false) } }
+  const submit = async () => { if (!answer.trim() || !questions[current]) return; setBusy(true); try { setResult(await api.post<GradeResult>('/quiz/attempts', { question_id: questions[current].id, user_answer: answer })); loadWrong() } catch (e) { setMessage((e as Error).message || '提交失败') } finally { setBusy(false) } }
+  const next = () => { setCurrent((value) => value + 1); setAnswer(''); setResult(null) }
+  const question = questions[current]
+  return <div className="page product-page product-page--quiz">
+    <PageHeader eyebrow="ACTIVE RECALL" title="自测判卷" description="生成少量、高信号的问题。提交后查看证据反馈，错题会自动进入复习队列。" meta={<span className="badge"><ClipboardCheck size={12} /> {questions.length ? `${current + 1}/${questions.length}` : '未开始'}</span>} />
+    <MetricStrip items={[{ label: '题目数量', value: count, detail: '每次专注一组' }, { label: '当前状态', value: question ? '进行中' : '待开始', detail: question ? '先作答' : '输入知识点' }, { label: '错题本', value: wrongBank.length, detail: '待复习' }, { label: '判卷方式', value: 'Evidence', detail: '证据化反馈' }]} />
+    <Section title="创建一组题目" eyebrow="SETUP" description="从一个具体知识点开始，避免一次覆盖太多主题。"><div className="quiz-setup"><label htmlFor="quiz-topic">知识点</label><input id="quiz-topic" className="input" placeholder="例如：FastAPI 依赖注入" value={topic} onChange={(event) => setTopic(event.target.value)} /><label htmlFor="quiz-count">题数</label><select id="quiz-count" className="select" value={count} onChange={(event) => setCount(Number(event.target.value))}>{[1, 2, 3, 5].map((value) => <option value={value} key={value}>{value} 题</option>)}</select><button className="btn" onClick={generate} disabled={busy || !topic.trim()}>{busy ? '生成中…' : '生成题目'}<ArrowRight size={14} /></button></div>{message && <ErrorState message={message} />}</Section>
+    {question ? <Section title={`第 ${current + 1} 题`} eyebrow={question.topic} description={`难度 ${question.difficulty}/5 · 先独立作答，再提交判卷。`}><article className="quiz-question"><h2>{question.question}</h2>{question.options ? <div className="quiz-options">{question.options.map((option) => <button key={option} className={`quiz-option${answer === option[0] ? ' quiz-option--selected' : ''}`} onClick={() => { setAnswer(option[0]); setResult(null) }}><span>{option[0]}</span>{option.slice(2)}</button>)}</div> : <textarea aria-label="你的答案" className="input textarea" rows={6} placeholder="写下你的答案……" value={answer} onChange={(event) => setAnswer(event.target.value)} />}<div className="quiz-question__foot"><span className="muted">{answer ? `${answer.length} 个字符` : '尚未作答'}</span><div className="action-row"><button className="btn" onClick={submit} disabled={busy || !answer.trim()}>{busy ? '判卷中…' : '提交答案'}<ClipboardCheck size={14} /></button>{result && current < questions.length - 1 && <button className="btn btn--ghost" onClick={next}>下一题<ArrowRight size={14} /></button>}</div></div>{result && <div className={`quiz-result ${result.score >= .8 ? 'quiz-result--pass' : 'quiz-result--fail'}`}><div className="quiz-result__score">{Math.round(result.score * 100)}<small>/100</small></div><div><strong>{result.feedback}</strong><p>掌握度：{result.adaptive.skill_status} · {Math.round(result.adaptive.mastery_after * 100)}%</p></div></div>}</article></Section> : <EmptyState title="还没有开始自测" description="输入知识点，生成一组适合当前学习阶段的题目。" icon={<ClipboardCheck size={18} />} />}
+    <Section title="错题回放" eyebrow="WRONG BANK" description="错题不是惩罚，是下一次复习最有价值的输入。"><div className="wrong-bank">{wrongBank.length === 0 ? <EmptyState title="错题本为空" description="第一次自测后，答错或不确定的题目会出现在这里。" icon={<CheckCircle2 size={18} />} /> : wrongBank.map((item) => <article className="wrong-item" key={item.question.id}><div className="wrong-item__mark"><XCircle size={16} /></div><div><strong>{item.question.question}</strong><p>你的答案：{item.attempt.user_answer}</p><small>{Math.round(item.attempt.score * 100)} 分 · {item.attempt.feedback}</small></div></article>)}</div></Section>
+  </div>
 }

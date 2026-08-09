@@ -7,6 +7,7 @@ import { ApprovalCard } from '../components/agent/ApprovalCard'
 import { Worklog } from '../components/agent/Worklog'
 import type { ToolCallItem } from '../components/agent/ToolCallCard'
 import { PageHeader } from '../components/layout/PageHeader'
+import { MetricStrip } from '../components/layout/ProductPrimitives'
 
 type NodeState = 'pending' | 'running' | 'done'
 
@@ -288,6 +289,8 @@ export default function AgentStudio() {
           {STATUS_LABEL[status] ?? status}
         </span>
       } />
+
+      <MetricStrip items={[{ label: '当前状态', value: STATUS_LABEL[status] ?? status, detail: run ? `Run #${run.id}` : '等待启动' }, { label: '事件数', value: run?.metrics?.event_count ?? 0, detail: 'SSE event log' }, { label: '尝试次数', value: run?.attempt ?? 0, detail: 'lease recovery' }, { label: '输出 token', value: run?.metrics ? run.metrics.prompt_tokens + run.metrics.completion_tokens : 0, detail: '本次运行' }]} />
 
       <div className="agent-layout">
         {/* 左栏：intent 选择 + 上下文 */}

@@ -1,126 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Mic, Send, Sparkles, Target, XCircle } from 'lucide-react'
 import { api } from '../api'
 import { useSpeechInput } from '../hooks/useSpeechInput'
 import { PageHeader } from '../components/layout/PageHeader'
+import { ErrorState, Section } from '../components/layout/ProductPrimitives'
 
-interface EvalResult {
-  score: number
-  feedback: string
-  score_points: { point: string; quote: string; score: number }[]
-  gap_types: string[]
-  adaptive: { skill_status: string; mastery_after: number }
-}
+interface EvalResult { score: number; feedback: string; score_points: { point: string; quote: string; score: number }[]; gap_types: string[]; adaptive: { skill_status: string; mastery_after: number } }
 
 export default function Feynman() {
-  const [topic, setTopic] = useState('')
-  const [explanation, setExplanation] = useState('')
-  const [result, setResult] = useState<EvalResult | null>(null)
-  const [msg, setMsg] = useState('')
-  const [busy, setBusy] = useState(false)
-  const speech = useSpeechInput()
-  const prevListeningRef = useRef(speech.listening)
-
-  // 录音结束（listening true→false）时把已识别文本追加到 explanation
-  useEffect(() => {
-    if (prevListeningRef.current && !speech.listening) {
-      const t = speech.transcript.trim()
-      if (t) setExplanation((prev) => (prev ? `${prev}\n${t}` : t))
-    }
-    prevListeningRef.current = speech.listening
-  }, [speech.listening, speech.transcript])
-
-  const evaluate = async () => {
-    if (!topic.trim() || explanation.trim().length < 5) return
-    setBusy(true)
-    setMsg('')
-    try {
-      setResult(await api.post<EvalResult>('/feynman/evaluate', { topic: topic.trim(), explanation }))
-    } catch (e) {
-      setMsg((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="page product-page product-page--feynman">
-      <PageHeader eyebrow="RETRIEVAL PRACTICE" title="费曼讲回去" description="用自己的话解释一个概念，系统按证据评分并标记真正的理解缺口。" />
-
-      <div className="card">
-        <input
-          className="input"
-          style={{ width: '100%', marginBottom: 8 }}
-          placeholder="概念主题，如：异步编程"
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-        />
-        <div className="row" style={{ marginBottom: 8 }}>
-          <button
-            className="btn btn--ghost"
-            style={
-              speech.listening
-                ? {
-                    borderColor: 'var(--danger)',
-                    color: 'var(--danger)',
-                    background: 'rgba(248, 113, 113, 0.1)',
-                    animation: 'thinkPulse 1s ease-in-out infinite',
-                  }
-                : undefined
-            }
-            onClick={() => (speech.listening ? speech.stop() : speech.start())}
-            disabled={!speech.supported}
-            title={
-              !speech.supported
-                ? '当前浏览器不支持语音输入，请使用 Chrome / Edge'
-                : speech.listening
-                  ? '点击停止录音'
-                  : '点击开始语音输入（zh-CN）'
-            }
-          >
-            {speech.listening ? '⏹ 录音中…' : '🎤 语音输入'}
-          </button>
-          {speech.error && <span className="error-text">{speech.error}</span>}
+  const [topic, setTopic] = useState(''); const [explanation, setExplanation] = useState(''); const [result, setResult] = useState<EvalResult | null>(null); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false)
+  const speech = useSpeechInput(); const previousListening = useRef(speech.listening)
+  useEffect(() => { if (previousListening.current && !speech.listening && speech.transcript.trim()) setExplanation((value) => value ? `${value}\n${speech.transcript.trim()}` : speech.transcript.trim()); previousListening.current = speech.listening }, [speech.listening, speech.transcript])
+  const evaluate = async () => { if (!topic.trim() || explanation.trim().length < 5) return; setBusy(true); setMessage(''); try { setResult(await api.post<EvalResult>('/feynman/evaluate', { topic: topic.trim(), explanation })) } catch (e) { setMessage((e as Error).message || '评估失败') } finally { setBusy(false) } }
+  const score = result ? Math.round(result.score * 100) : 0
+  return <div className="page product-page product-page--feynman">
+    <PageHeader eyebrow="RETRIEVAL PRACTICE" title="费曼讲回去" description="不看资料解释一个概念。系统会引用你的原话，判断理解是否完整，而不是只看关键词。" />
+    <div className="feynman-layout">
+      <Section title="开始一次解释" eyebrow="YOUR EXPLANATION" description="选择一个刚学过的知识点，用你自己的语言讲清楚。">
+        <div className="feynman-editor">
+          <label htmlFor="feynman-topic">知识点</label><input id="feynman-topic" className="input" placeholder="例如：LangGraph 的状态流转" value={topic} onChange={(event) => setTopic(event.target.value)} />
+          <div className="feynman-editor__label"><label htmlFor="feynman-answer">你的解释</label><span>{explanation.length} 字</span></div>
+          <textarea id="feynman-answer" className="input textarea" rows={10} placeholder="像在给一位聪明但不了解这个概念的同学讲解……" value={explanation} onChange={(event) => setExplanation(event.target.value)} />
+          <div className="feynman-editor__foot"><button className={`btn btn--ghost${speech.listening ? ' is-recording' : ''}`} onClick={() => speech.listening ? speech.stop() : speech.start()} disabled={!speech.supported}><Mic size={15} />{speech.listening ? '停止录音' : '语音输入'}</button><span className="muted">至少 5 个字 · 不追求术语堆砌</span><button className="btn" onClick={evaluate} disabled={busy || !topic.trim() || explanation.trim().length < 5}>{busy ? '评估中…' : '提交评估'}<Send size={14} /></button></div>
+          {speech.error && <ErrorState message={speech.error} />}{message && <ErrorState message={message} />}
         </div>
-        <textarea
-          className="input textarea"
-          rows={6}
-          placeholder="用你自己的话讲解这个概念…（不用追求术语，讲清楚就行）"
-          value={explanation}
-          onChange={(e) => setExplanation(e.target.value)}
-        />
-        <button className="btn" onClick={evaluate} disabled={busy}>
-          {busy ? '评估中…' : '讲回去，接受评估'}
-        </button>
-        {msg && <div className="error-text">{msg}</div>}
-      </div>
-
-      {result && (
-        <div className={`card result ${result.score >= 0.8 ? 'result--pass' : 'result--fail'}`}>
-          <div className="result__head">
-            <strong>理解度：{Math.round(result.score * 100)} 分</strong>
-            <span className="muted">掌握度 {result.adaptive.skill_status}（{Math.round(result.adaptive.mastery_after * 100)}%）</span>
-          </div>
-          <p>{result.feedback}</p>
-          {result.score_points.length > 0 && (
-            <ul className="points">
-              {result.score_points.map((p, i) => (
-                <li key={i} className="point">
-                  <span className={`point__mark ${p.score > 0 ? 'point__mark--ok' : 'point__mark--no'}`}>
-                    {p.score > 0 ? '✓' : '✗'}
-                  </span>
-                  <span>
-                    <strong>{p.point}</strong>
-                    {p.quote && <div className="muted">引用：「{p.quote}」</div>}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {result.gap_types.length > 0 && (
-            <div className="result__adaptive">暴露的缺口：{result.gap_types.join('、')}</div>
-          )}
-        </div>
-      )}
+      </Section>
+      <aside className="feynman-guide"><div className="feynman-guide__title"><Sparkles size={16} />三步检查</div><ol><li><strong>先定义</strong><span>这个概念解决什么问题？</span></li><li><strong>再解释</strong><span>它是怎么工作的？</span></li><li><strong>举例子</strong><span>什么时候会用到它？</span></li></ol></aside>
     </div>
-  )
+    {result && <Section title="评估结果" eyebrow="EVIDENCE REVIEW" description="结果来自你的解释内容，分数只是入口，重点看具体缺口。"><div className="feynman-result"><div className={`feynman-score ${score >= 80 ? 'feynman-score--good' : 'feynman-score--warn'}`}><strong>{score}</strong><span>/ 100</span><small>理解得分</small></div><div className="feynman-result__summary"><h3>{result.feedback}</h3><p><Target size={14} />掌握度：{result.adaptive.skill_status} · {Math.round(result.adaptive.mastery_after * 100)}%</p></div></div><div className="evidence-list">{result.score_points.map((point, index) => <div className="evidence-item" key={`${point.point}-${index}`}>{point.score > 0 ? <CheckCircle2 size={17} /> : <XCircle size={17} />}<div><strong>{point.point}</strong>{point.quote && <p>“{point.quote}”</p>}</div></div>)}</div>{result.gap_types.length > 0 && <div className="feynman-gaps"><strong>待补缺口</strong>{result.gap_types.map((gap) => <span className="badge badge--warn" key={gap}>{gap}</span>)}</div>}</Section>}
+  </div>
 }

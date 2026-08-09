@@ -16,6 +16,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { api } from '../api'
 import { PageHeader } from '../components/layout/PageHeader'
+import { EmptyState, MetricStrip, Section } from '../components/layout/ProductPrimitives'
 
 interface GNode {
   id: string
@@ -150,13 +151,12 @@ export default function SkillGraph() {
       <PageHeader eyebrow="KNOWLEDGE GRAPH" title="能力图谱" description="用依赖关系查看知识结构，用掌握度决定下一步学习优先级。" actions={<button className="btn btn--sm" onClick={seed}>
           从计划播种
         </button>} />
-      {msg && <div className="callout">{msg}</div>}
+      <MetricStrip items={[{ label: '知识节点', value: nodes.length, detail: '已建立主题' }, { label: '依赖关系', value: edges.length, detail: '前置约束' }, { label: '图谱状态', value: nodes.length ? 'Ready' : 'Empty', detail: nodes.length ? '可探索' : '等待播种' }, { label: '交互方式', value: 'Explore', detail: '拖拽 / 缩放' }]} />
+      {msg && <div className="product-success">{msg}</div>}
       {nodes.length === 0 ? (
-        <div className="card">
-          <div className="muted">图谱为空。点击"从计划播种"从你的学习计划生成主题与依赖关系。</div>
-        </div>
+        <EmptyState title="图谱还没有节点" description="从当前学习计划播种主题，建立第一版知识依赖关系。" action={<button className="btn" onClick={seed}>从计划播种</button>} />
       ) : (
-        <div className="card" style={{ height: 520 }}>
+        <Section title="可探索的知识关系" eyebrow="INTERACTIVE MAP" description="从上游前置知识开始，向下查看当前掌握度和学习路径。"><div className="card skill-map-frame" style={{ height: 520 }}>
           <ReactFlow nodes={rfNodes} edges={rfEdges} fitView nodeTypes={nodeTypes}>
             <Background gap={16} />
             <Controls />
@@ -166,7 +166,7 @@ export default function SkillGraph() {
               nodeStrokeWidth={0}
             />
           </ReactFlow>
-        </div>
+        </div></Section>
       )}
     </div>
   )

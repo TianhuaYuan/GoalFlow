@@ -8,6 +8,7 @@ import type {
   TargetProgress,
 } from '../types'
 import { PageHeader } from '../components/layout/PageHeader'
+import { MetricStrip } from '../components/layout/ProductPrimitives'
 
 interface PlanListItem {
   id: number
@@ -179,7 +180,9 @@ export default function Roadmap() {
     <div className="page product-page product-page--roadmap">
       <PageHeader eyebrow="GOAL TO PLAN" title="学习路线" description="把目标、验收标准、研究方向和可执行任务连成一条可校准的路径。" />
 
-      <div className="card">
+      <MetricStrip items={[{ label: '学习目标', value: targets.length, detail: '可切换目标' }, { label: '已有计划', value: plans.length, detail: '草稿与生效' }, { label: '当前阶段', value: plan ? plan.stages.length : '—', detail: plan ? '个阶段' : '尚未生成' }, { label: '校准方式', value: 'Evidence', detail: '进度驱动' }]} />
+
+      <div className="card roadmap-commandbar">
         <div className="row">
           <select
             value={selectedTarget ?? ''}
@@ -203,7 +206,7 @@ export default function Roadmap() {
       </div>
 
       {currentTarget && (
-        <div className="card">
+        <div className="card roadmap-target-card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h3 style={{ margin: 0 }}>{currentTarget.title}</h3>
             <div className="row">
@@ -306,7 +309,7 @@ export default function Roadmap() {
       )}
 
       {research && (
-        <div className="card">
+        <div className="card roadmap-research-card">
           <h3>方向调研</h3>
           <p className="muted">{research.summary}</p>
           {research.directions.map((d) => (
@@ -337,7 +340,7 @@ export default function Roadmap() {
       )}
 
       {plans.length > 0 && (
-        <div className="card">
+        <div className="card roadmap-history-card">
           <h3>已有计划</h3>
           <div className="list">
             {plans.map((p) => (
@@ -363,7 +366,7 @@ export default function Roadmap() {
       )}
 
       {plan && (
-        <div className="card">
+        <div className="card roadmap-plan-card">
           <h3>
             {plan.title}
             {usedLlm && <span className="badge">LLM 生成</span>}
