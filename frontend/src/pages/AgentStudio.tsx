@@ -21,6 +21,7 @@ const INTENT_NODES: Record<string, { node: string; label: string }[]> = {
   mri: [
     { node: 'worker_pattern_miner', label: '模式挖掘 PatternMiner' },
     { node: 'aggregate', label: '聚合' },
+    { node: 'evidence_judge', label: '证据裁判 EvidenceJudge' },
   ],
   weekly_report: [
     { node: 'worker_stats', label: '统计 Stats' },
@@ -28,11 +29,14 @@ const INTENT_NODES: Record<string, { node: string; label: string }[]> = {
     { node: 'worker_pattern_miner', label: '模式挖掘 PatternMiner' },
     { node: 'worker_mastery_judge', label: '掌握度裁判 MasteryJudge' },
     { node: 'aggregate', label: '聚合' },
+    { node: 'report_consistency_judge', label: '一致性裁判 ConsistencyJudge' },
   ],
   plan_generate: [
     { node: 'worker_researcher', label: '方向调研 Researcher' },
+    { node: 'research_quality_gate', label: '研究质量门 ResearchQualityGate' },
     { node: 'worker_planner', label: '规划 Planner' },
     { node: 'aggregate', label: '聚合' },
+    { node: 'plan_judge', label: '计划裁判 PlanJudge' },
     { node: 'plan_gate', label: '人类在环审批' },
   ],
   obsidian_export: [
@@ -48,6 +52,7 @@ const STATUS_LABEL: Record<string, string> = {
   done: '完成',
   failed: '失败',
   cancelled: '已取消',
+  recoverable: '待恢复',
 }
 
 export default function AgentStudio() {
@@ -66,6 +71,7 @@ export default function AgentStudio() {
   const [error, setError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const lastEventRef = useRef(Date.now())
+  const lastEventSeqRef = useRef(0)
 
   const running = status === 'running' || status === 'awaiting_approval'
   // rAF 打字机平滑（精简自 assistant-ui useSmooth）
@@ -98,33 +104,59 @@ export default function AgentStudio() {
       const r = await api.get<AgentRunDetail>(`/agent/runs/${runId}`)
       setRun({
         id: r.id, thread_id: r.thread_id, intent: r.intent, status: r.status,
-        state_snapshot: r.state_snapshot, created_at: r.created_at, updated_at: r.updated_at,
+        state_snapshot: r.state_snapshot, owner_id: r.owner_id, lease_until: r.lease_until,
+        heartbeat_at: r.heartbeat_at, attempt: r.attempt, metrics: r.metrics,
+        created_at: r.created_at, updated_at: r.updated_at,
       })
       setStatus(r.status)
+      const latestSeq = r.events.reduce((max, event) => {
+        const seq = typeof event.payload.event_seq === 'number' ? event.payload.event_seq : 0
+        return Math.max(max, seq)
+      }, 0)
+      lastEventSeqRef.current = Math.max(lastEventSeqRef.current, latestSeq)
     } catch {
       /* noop */
     }
   }
 
   const handleEvent = (type: string, payload: AgentSSEPayload) => {
+    const seq = payload.event_seq
+    if (typeof seq === 'number') {
+      if (seq <= lastEventSeqRef.current) return
+      lastEventSeqRef.current = seq
+    }
     lastEventRef.current = Date.now()
     switch (type) {
       case 'node_start':
         setNodeStates((s) => ({ ...s, [payload.node ?? '']: 'running' }))
+        setToolItems((items) => [
+          ...items,
+          {
+            id: payload.event_id ?? `${payload.node ?? 'node'}-${payload.event_seq ?? Date.now()}`,
+            name: payload.node ?? 'node',
+            status: 'running',
+            parentId: payload.parent_event_id,
+            startedAt: Date.now(),
+          },
+        ])
         break
       case 'node_end': {
         setNodeStates((s) => ({ ...s, [payload.node ?? '']: 'done' }))
-        const node = payload.node ?? ''
-        if (node.startsWith('worker_')) {
-          const role = node.slice('worker_'.length)
-          setToolItems((items) =>
-            items.map((it) =>
-              it.name === role && it.status === 'running'
-                ? { ...it, status: 'complete' as const }
-                : it,
-            ),
-          )
-        }
+        setToolItems((items) =>
+          items.map((item) =>
+            item.id === payload.parent_event_id
+              ? {
+                  ...item,
+                  status: 'complete' as const,
+                  result: {
+                    ...(payload.latency_ms != null ? { latency_ms: payload.latency_ms } : {}),
+                    ...(payload.worker_status ? { worker_status: payload.worker_status } : {}),
+                    ...(payload.evaluation ? { evaluation: payload.evaluation } : {}),
+                  },
+                }
+              : item,
+          ),
+        )
         break
       }
       case 'worker_progress': {
@@ -132,33 +164,18 @@ export default function AgentStudio() {
         const message = String(payload.message ?? '')
         const pct = typeof payload.pct === 'number' ? payload.pct : null
         const finished = pct !== null && pct >= 100
-        setToolItems((items) => {
-          const idx = items.map((it) => it.name).lastIndexOf(role)
-          if (idx === -1) {
-            return [
-              ...items,
-              {
-                id: `${role}-${Date.now()}`,
-                name: role,
-                startedAt: Date.now(),
-                message,
-                pct,
-                status: finished ? ('complete' as const) : ('running' as const),
-              },
-            ]
-          }
-          const prev = items[idx]
-          return items.map((it, i) =>
-            i === idx
-              ? {
-                  ...it,
-                  message: prev.message ? `${prev.message}\n${message}` : message,
-                  pct,
-                  status: finished ? ('complete' as const) : it.status,
-                }
-              : it,
-          )
-        })
+        setToolItems((items) => [
+          ...items,
+          {
+            id: payload.event_id ?? `${role}-${payload.event_seq ?? Date.now()}`,
+            name: role,
+            parentId: payload.parent_event_id,
+            startedAt: Date.now(),
+            message,
+            pct,
+            status: finished ? ('complete' as const) : ('running' as const),
+          },
+        ])
         break
       }
       case 'token':
@@ -167,13 +184,14 @@ export default function AgentStudio() {
       case 'interrupt':
         setApproval(payload)
         break
-      case 'run_status':
-        setStatus(payload.status ?? '')
-        break
       case 'complete':
         break
       case 'error':
         setError(payload.detail ?? '执行出错')
+        break
+      case 'run_status':
+        setError('')
+        setStatus(payload.status ?? '')
         break
     }
   }
@@ -182,7 +200,7 @@ export default function AgentStudio() {
     const controller = new AbortController()
     abortRef.current = controller
     try {
-      await consumeSSE(`/agent/stream/${runId}`, {
+      await consumeSSE(`/agent/stream/${runId}?after=${lastEventSeqRef.current}`, {
         signal: controller.signal,
         onEvent: (type, data) => handleEvent(type, data as AgentSSEPayload),
       })
@@ -190,6 +208,7 @@ export default function AgentStudio() {
       if ((err as Error).name === 'AbortError') return
       // 断连重试 1 次（cr-agent 进度面板同策略）
       if (retried === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
         await openStream(runId, 1)
         return
       }
@@ -206,6 +225,7 @@ export default function AgentStudio() {
     setTokens('')
     setApproval(null)
     setNodeStates({})
+    lastEventSeqRef.current = 0
     try {
       const r = await api.post<{ run_id: number }>('/agent/run', {
         intent,
@@ -331,6 +351,15 @@ export default function AgentStudio() {
               </div>
             ))}
           </div>
+
+          {run?.metrics && (
+            <div className="agent-metrics" aria-label="运行指标">
+              <span>事件 {run.metrics.event_count}</span>
+              <span>延迟 {run.metrics.latency_ms}ms</span>
+              <span>Token {run.metrics.prompt_tokens + run.metrics.completion_tokens}</span>
+              {run.metrics.error_count > 0 && <span className="agent-metrics__error">错误 {run.metrics.error_count}</span>}
+            </div>
+          )}
 
           {/* 审批卡内嵌对话流（CopilotKit interrupt 呈现）：待审批时就地出现在执行流中 */}
           {approval && <ApprovalCard payload={approval} onDecide={decideApproval} />}

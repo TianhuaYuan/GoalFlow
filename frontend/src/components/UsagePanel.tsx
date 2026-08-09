@@ -16,13 +16,11 @@ import {
 } from 'recharts'
 import type { TreemapNode } from 'recharts'
 import { api } from '../api'
+import { useCssVar } from '../theme/useCssVar'
 import type { UsageRecord, UsageSummary } from '../types'
 import { AnimatedNumber } from './usage/AnimatedNumber'
 import { ContextRing } from './usage/ContextRing'
 import { TokenProgress } from './usage/TokenProgress'
-
-/* 色板与现有 USAGE_COLORS / --chart-* 一致，避免新增 UI 库 */
-const USAGE_COLORS = ['#2563eb', '#22c55e', '#d97706', '#ef4444', '#7c3aed', '#06b6d4', '#14b8a6']
 
 const TOOLTIP_STYLE: CSSProperties = {
   background: 'var(--surface-2)',
@@ -32,21 +30,18 @@ const TOOLTIP_STYLE: CSSProperties = {
   color: 'var(--text)',
 }
 
-/* 预算预警阈值：80% 起 warn（.badge--warn），90% 起 danger */
-function gaugeColor(pct: number): string {
-  if (pct >= 90) return 'var(--danger)'
-  if (pct >= 80) return 'var(--warning)'
-  return 'var(--primary)'
-}
-
 /* Treemap 默认内容：根（depth 0）透明底不描边；叶子按色板着色 + 主题名。
    设计自 recharts 内置 content（规避根节点白描边与主题冲突）。 */
-function TreemapCell(props: TreemapNode) {
-  const { x, y, width, height, depth, index, name, children } = props
+interface TreemapCellProps extends TreemapNode {
+  colors: string[]
+  textColor: string
+}
+function TreemapCell(props: TreemapCellProps) {
+  const { x, y, width, height, depth, index, name, children, colors, textColor } = props
   if (depth === 0) {
     return <rect x={x} y={y} width={width} height={height} fill="transparent" stroke="none" />
   }
-  const color = USAGE_COLORS[index % USAGE_COLORS.length] ?? '#888'
+  const color = colors[index % colors.length] ?? '#9ca3af'
   const showLabel = !children && width > 46 && height > 22
   return (
     <g>
@@ -67,7 +62,7 @@ function TreemapCell(props: TreemapNode) {
           y={y + height / 2 + 4}
           fontSize={12}
           fontWeight={600}
-          fill="#fff"
+          fill={textColor}
           style={{ pointerEvents: 'none' }}
         >
           {name}
@@ -83,6 +78,20 @@ interface Props {
 
 export default function UsagePanel({ usage }: Props) {
   const [records, setRecords] = useState<UsageRecord[]>([])
+
+  // 图表色板：recharts 的 fill/stroke 为 SVG 属性，不解析 var()，故运行时读取主题令牌
+  const c1 = useCssVar('--chart-1')
+  const c2 = useCssVar('--chart-2')
+  const c3 = useCssVar('--chart-3')
+  const c4 = useCssVar('--chart-4')
+  const c5 = useCssVar('--chart-5')
+  const c6 = useCssVar('--chart-6')
+  const c7 = useCssVar('--chart-7')
+  const USAGE_COLORS = [c1, c2, c3, c4, c5, c6, c7]
+  const textColor = useCssVar('--text')
+  const dangerC = useCssVar('--danger')
+  const warningC = useCssVar('--warning')
+  const primaryC = useCssVar('--primary')
 
   useEffect(() => {
     api
@@ -135,7 +144,7 @@ export default function UsagePanel({ usage }: Props) {
                 data={usage.by_feature}
                 dataKey="total_tokens"
                 nameKey="feature"
-                content={TreemapCell}
+                content={(props) => <TreemapCell {...props} colors={USAGE_COLORS} textColor={textColor} />}
                 isAnimationActive={false}
               />
             </ResponsiveContainer>
@@ -191,7 +200,9 @@ export default function UsagePanel({ usage }: Props) {
                   >
                     <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
                     <RadialBar dataKey="value" cornerRadius={8} background={{ fill: 'var(--surface-2)' }}>
-                      <Cell fill={gaugeColor(usedPct)} />
+                      <Cell
+                        fill={usedPct >= 90 ? dangerC : usedPct >= 80 ? warningC : primaryC}
+                      />
                     </RadialBar>
                   </RadialBarChart>
                 </ResponsiveContainer>

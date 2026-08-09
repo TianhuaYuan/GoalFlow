@@ -104,8 +104,10 @@ export interface UsageRecord {
 /* ---------- Agent 编排（多 Agent） ---------- */
 
 export type AgentRunStatus =
+  | 'created'
   | 'running'
   | 'awaiting_approval'
+  | 'recoverable'
   | 'done'
   | 'failed'
   | 'cancelled'
@@ -116,8 +118,21 @@ export interface AgentRun {
   intent: string
   status: AgentRunStatus
   state_snapshot: Record<string, unknown> | null
+  owner_id?: string | null
+  lease_until?: string | null
+  heartbeat_at?: string | null
+  attempt?: number
+  metrics?: AgentRunMetrics
   created_at: string | null
   updated_at: string | null
+}
+
+export interface AgentRunMetrics {
+  event_count: number
+  latency_ms: number
+  prompt_tokens: number
+  completion_tokens: number
+  error_count: number
 }
 
 export interface AgentEvent {
@@ -147,4 +162,21 @@ export interface AgentSSEPayload {
   status?: AgentRunStatus
   run_id?: number
   thread_id?: string
+  event_id?: string
+  parent_event_id?: string
+  event_seq?: number
+  attempt?: number
+  latency_ms?: number
+  prompt_tokens?: number
+  completion_tokens?: number
+  evaluator?: string
+  decision?: string
+  reasons?: string[]
+  worker_status?: string
+  evaluation?: {
+    evaluator?: string
+    decision?: string
+    score?: number
+    reasons?: string[]
+  }
 }

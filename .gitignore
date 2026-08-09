@@ -29,3 +29,5 @@ vendor/
 *.swp
 
 docs/
+.workbuddy/
+tasks/

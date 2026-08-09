@@ -21,5 +21,7 @@ class AgentState(TypedDict):
     errors: Annotated[list, operator.add]
     result: dict
     decision: dict
+    quality: dict
+    evaluations: Annotated[list, operator.add]
     round: int
     max_rounds: int

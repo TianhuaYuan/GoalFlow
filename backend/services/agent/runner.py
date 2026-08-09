@@ -8,9 +8,11 @@
 """
 import asyncio
 import logging
+from datetime import datetime, timedelta
+from uuid import uuid4
 
 from langgraph.types import Command
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from core.database import AsyncSessionLocal
 from models.agent import AgentEvent, AgentRun
@@ -22,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 # 运行中后台任务：run_id -> asyncio.Task
 ACTIVE_RUNS: dict[int, asyncio.Task] = {}
+LEASE_SECONDS = 60
 
 
 def _stream_config(thread_id: str) -> dict:
@@ -51,18 +54,128 @@ async def _update_run_status(run_id: int, status: str, state_snapshot: dict | No
         run = await db.get(AgentRun, run_id)
         if run is not None:
             run.status = status
+            if status in {"done", "failed", "cancelled", "awaiting_approval", "recoverable"}:
+                run.owner_id = None
+                run.lease_until = None
             if state_snapshot is not None:
                 run.state_snapshot = state_snapshot
             await db.commit()
 
 
-async def _write_event(run_id: int, event_type: str, payload: dict) -> None:
+async def _claim_run(run_id: int, owner_id: str) -> bool:
+    now = datetime.utcnow()
     async with AsyncSessionLocal() as db:
-        db.add(AgentEvent(run_id=run_id, event_type=event_type, payload=payload))
+        result = await db.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.status.in_(["created", "running"]),
+                (AgentRun.lease_until.is_(None) | (AgentRun.lease_until < now)),
+            )
+            .values(
+                owner_id=owner_id,
+                lease_until=now + timedelta(seconds=LEASE_SECONDS),
+                heartbeat_at=now,
+                attempt=AgentRun.attempt + 1,
+            )
+        )
+        await db.commit()
+        return result.rowcount == 1
+
+
+async def transition_run_status(
+    run_id: int, expected_statuses: tuple[str, ...], new_status: str
+) -> bool:
+    """Atomically transition a run; protects approve/resume races."""
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            update(AgentRun)
+            .where(AgentRun.id == run_id, AgentRun.status.in_(expected_statuses))
+            .values(
+                status=new_status,
+                owner_id=None,
+                lease_until=None,
+            )
+        )
+        await db.commit()
+        return result.rowcount == 1
+
+
+async def _heartbeat(run_id: int, owner_id: str) -> None:
+    now = datetime.utcnow()
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(AgentRun)
+            .where(AgentRun.id == run_id, AgentRun.owner_id == owner_id)
+            .values(heartbeat_at=now, lease_until=now + timedelta(seconds=LEASE_SECONDS))
+        )
         await db.commit()
 
 
-async def _consume_stream(graph, inputs, config, run_id: int) -> None:
+async def recover_stale_runs() -> int:
+    """Mark expired in-flight runs recoverable; caller may resume them safely."""
+    now = datetime.utcnow()
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.status == "running",
+                AgentRun.lease_until.is_not(None),
+                AgentRun.lease_until < now,
+            )
+            .values(status="recoverable", owner_id=None, lease_until=None)
+        )
+        await db.commit()
+        return result.rowcount or 0
+
+
+async def _write_event(
+    run_id: int,
+    event_type: str,
+    payload: dict,
+    *,
+    parent_event_id: str | None = None,
+    cause_by: str | None = None,
+    idempotency_key: str | None = None,
+    attempt: int = 1,
+    latency_ms: int = 0,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+) -> str:
+    event_id = f"evt-{uuid4().hex}"
+    enriched = {
+        **payload,
+        "event_id": event_id,
+        "schema_version": "1",
+        **({"parent_event_id": parent_event_id} if parent_event_id else {}),
+        **({"cause_by": cause_by} if cause_by else {}),
+        "attempt": attempt,
+        "latency_ms": latency_ms,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+    }
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AgentEvent(
+                run_id=run_id,
+                event_type=event_type,
+                payload=enriched,
+                event_id=event_id,
+                parent_event_id=parent_event_id,
+                cause_by=cause_by,
+                schema_version="1",
+                idempotency_key=idempotency_key or f"run-{run_id}:{event_type}:{event_id}",
+                attempt=attempt,
+                latency_ms=latency_ms,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+            )
+        )
+        await db.commit()
+    return event_id
+
+
+async def _consume_stream(graph, inputs, config, run_id: int, owner_id: str) -> None:
     """消费 astream 事件 → 写 AgentEvent（DB 即事实源）。
 
     stream_mode：
@@ -71,15 +184,18 @@ async def _consume_stream(graph, inputs, config, run_id: int) -> None:
     - "custom"：worker 通过 get_stream_writer() 推送的 worker_progress / token
     """
     started: set[str] = set()
+    parent_events: dict[str, str] = {}
     async for mode, data in graph.astream(
         inputs, config=config, stream_mode=["updates", "tasks", "custom"]
     ):
+        await _heartbeat(run_id, owner_id)
         if mode == "tasks":
             node_name = data.get("name", "") if isinstance(data, dict) else ""
             if not _is_user_node(node_name):
                 continue
             if "input" in data and node_name not in started:
-                await _write_event(run_id, "node_start", {"node": node_name})
+                event_id = await _write_event(run_id, "node_start", {"node": node_name}, cause_by=node_name)
+                parent_events[node_name] = event_id
                 started.add(node_name)
 
         elif mode == "updates":
@@ -89,13 +205,47 @@ async def _consume_stream(graph, inputs, config, run_id: int) -> None:
                 if not _is_user_node(node_name):
                     continue
                 if node_name not in started:
-                    await _write_event(run_id, "node_start", {"node": node_name})
+                    event_id = await _write_event(run_id, "node_start", {"node": node_name}, cause_by=node_name)
+                    parent_events[node_name] = event_id
                     started.add(node_name)
-                await _write_event(run_id, "node_end", {"node": node_name})
+                event_payload = {"node": node_name}
+                metrics = {}
+                if isinstance(node_output, dict):
+                    results = node_output.get("worker_results") or []
+                    if results:
+                        worker_result = results[-1] or {}
+                        if worker_result.get("status"):
+                            event_payload["worker_status"] = worker_result["status"]
+                        usage = worker_result.get("token_usage") or {}
+                        metrics = {
+                            "latency_ms": worker_result.get("latency_ms") or 0,
+                            "prompt_tokens": usage.get("prompt_tokens") or 0,
+                            "completion_tokens": usage.get("completion_tokens") or 0,
+                        }
+                    result = node_output.get("result") or {}
+                    evaluation = result.get("evaluation") if isinstance(result, dict) else None
+                    if isinstance(evaluation, dict):
+                        event_payload["evaluation"] = evaluation
+                await _write_event(
+                    run_id,
+                    "node_end",
+                    event_payload,
+                    parent_event_id=parent_events.get(node_name),
+                    cause_by=node_name,
+                    **metrics,
+                )
 
         elif mode == "custom":
             if isinstance(data, dict) and data.get("type") in ("worker_progress", "token"):
-                await _write_event(run_id, data["type"], data)
+                role = data.get("role")
+                node_name = f"worker_{role}" if role else None
+                await _write_event(
+                    run_id,
+                    data["type"],
+                    data,
+                    parent_event_id=parent_events.get(node_name) if node_name else None,
+                    cause_by=node_name,
+                )
 
 
 async def _run_graph(
@@ -105,9 +255,14 @@ async def _run_graph(
     context: dict,
     llm_client,
     resume_value=None,
+    owner_id: str | None = None,
 ) -> None:
     """后台任务主体：build graph（含 checkpoint）→ astream → 判终态 → 更新 run 状态。"""
     try:
+        owner_id = owner_id or f"runner-{uuid4().hex[:16]}"
+        if not await _claim_run(run_id, owner_id):
+            logger.info("run %s claim skipped; another owner may be active", run_id)
+            return
         checkpointer = await make_checkpointer()
         graph = build_agent_graph(intent, AsyncSessionLocal, llm_client, checkpointer=checkpointer)
         config = _stream_config(thread_id)
@@ -123,7 +278,7 @@ async def _run_graph(
                 "max_rounds": 1,
             }
 
-        await _consume_stream(graph, inputs, config, run_id)
+        await _consume_stream(graph, inputs, config, run_id, owner_id)
 
         snapshot = await graph.aget_state(config)
         next_nodes = getattr(snapshot, "next", None)
@@ -150,8 +305,9 @@ async def _run_graph(
 
 def start_run(run_id: int, thread_id: str, intent: str, context: dict, llm_client) -> asyncio.Task:
     """启动后台任务（需在运行中的事件循环内调用，FastAPI async 端点 OK）。"""
+    owner_id = f"runner-{uuid4().hex[:16]}"
     task = asyncio.create_task(
-        _run_graph(run_id, thread_id, intent, context, llm_client)
+        _run_graph(run_id, thread_id, intent, context, llm_client, owner_id=owner_id)
     )
     ACTIVE_RUNS[run_id] = task
     return task
@@ -162,8 +318,9 @@ def resume_run(run_id: int, thread_id: str, intent: str, value, llm_client) -> a
     prev = ACTIVE_RUNS.get(run_id)
     if prev is not None and not prev.done():
         prev.cancel()
+    owner_id = f"runner-{uuid4().hex[:16]}"
     task = asyncio.create_task(
-        _run_graph(run_id, thread_id, intent, {}, llm_client, resume_value=value)
+        _run_graph(run_id, thread_id, intent, {}, llm_client, resume_value=value, owner_id=owner_id)
     )
     ACTIVE_RUNS[run_id] = task
     return task

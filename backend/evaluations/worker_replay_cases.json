@@ -1,0 +1,40 @@
+[
+  {
+    "case_id": "researcher.success.v1",
+    "worker_result": {
+      "worker": "researcher",
+      "status": "succeeded",
+      "output": {
+        "summary": "从基础到实践",
+        "directions": [{"name": "fundamentals", "description": "核心概念", "resources": []}],
+        "order_advice": "先基础后实践",
+        "sources": []
+      },
+      "events": [],
+      "latency_ms": 12
+    }
+  },
+  {
+    "case_id": "planner.success.v1",
+    "worker_result": {
+      "worker": "planner",
+      "status": "succeeded",
+      "output": {"plan_id": 7, "title": "Python 路线", "status": "draft", "description": "路线"},
+      "events": [],
+      "latency_ms": 25
+    }
+  },
+  {
+    "case_id": "mri.success.v1",
+    "worker_result": {
+      "worker": "pattern_miner",
+      "status": "succeeded",
+      "output": {
+        "profiles": [{"pattern_type": "causal_gap", "evidence": [{"attempt_id": 1}]}],
+        "count": 1
+      },
+      "events": [],
+      "latency_ms": 18
+    }
+  }
+]

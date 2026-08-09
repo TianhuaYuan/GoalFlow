@@ -28,11 +28,20 @@ interface GEdge {
   relation: string
 }
 
+// 节点本体通过 inline style 应用（borderColor / background），支持 var() 随主题切换
 const STATUS_COLOR: Record<string, string> = {
+  weak: 'var(--danger)',
+  mastered: 'var(--success)',
+  learning: 'var(--primary)',
+  planned: 'var(--muted)',
+}
+
+// MiniMap 节点填充走 SVG fill 属性（不解析 var()），用固定类别色保证跨主题可见
+const MINIMAP_COLOR: Record<string, string> = {
   weak: '#ef4444',
   mastered: '#22c55e',
-  learning: '#2563eb',
-  planned: '#888',
+  learning: '#4f8cff',
+  planned: '#9ca3af',
 }
 
 /* 节点估算尺寸（dagre 分层布局需要） */
@@ -131,7 +140,7 @@ export default function SkillGraph() {
         target: idByName.get(e.target)!,
         label: e.relation === 'prerequisite' ? '前置' : e.relation,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-        style: { stroke: e.relation === 'prerequisite' ? 'var(--primary)' : '#888' },
+        style: { stroke: e.relation === 'prerequisite' ? 'var(--primary)' : 'var(--muted)' },
       }))
   }, [nodes, edges])
 
@@ -155,7 +164,7 @@ export default function SkillGraph() {
             <Controls />
             <MiniMap<SkillNodeType>
               pannable
-              nodeColor={(n) => STATUS_COLOR[n.data.status] ?? '#888'}
+              nodeColor={(n) => MINIMAP_COLOR[n.data.status] ?? '#9ca3af'}
               nodeStrokeWidth={0}
             />
           </ReactFlow>

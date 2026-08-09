@@ -1,6 +1,6 @@
 """模型注册：导入全部模型类，保证 Base.metadata 完整（供 create_all）。"""
 
-from models.agent import AgentEvent, AgentRun
+from models.agent import AgentActionExecution, AgentEvent, AgentRun
 from models.blindspot import BlindspotProfile
 from models.conversation import Conversation, Message
 from models.fsrs import FsrsCard, RevisionQueue
@@ -18,6 +18,7 @@ from models.usage_record import UsageRecord
 __all__ = [
     "AgentEvent",
     "AgentRun",
+    "AgentActionExecution",
     "BlindspotProfile",
     "Conversation",
     "Message",

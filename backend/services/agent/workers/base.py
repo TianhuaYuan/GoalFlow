@@ -16,10 +16,12 @@
 """
 import asyncio
 import logging
+import time
 from abc import ABC
 
 from core.config import settings
 from services.agent.common import extract_json_array
+from services.agent.contracts import ErrorEnvelope, WorkerResult
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,31 @@ class BaseWorker(ABC):
                 "events": events,
             }
 
+    async def run_typed(self, context: dict, *, caused_by: str | None = None) -> WorkerResult:
+        """Return the canonical result while keeping legacy ``run`` callers stable."""
+        started_at = time.perf_counter()
+        legacy = await self.run(context)
+        latency_ms = round((time.perf_counter() - started_at) * 1000)
+        if legacy.get("ok"):
+            return WorkerResult.success(
+                self.role,
+                legacy.get("output"),
+                events=legacy.get("events") or [],
+                caused_by=caused_by,
+                latency_ms=latency_ms,
+            )
+        return WorkerResult.failure(
+            self.role,
+            ErrorEnvelope(
+                code="worker_degraded",
+                message=legacy.get("error") or "worker degraded",
+                category="execution",
+                retryable=True,
+            ),
+            events=legacy.get("events") or [],
+            caused_by=caused_by,
+            latency_ms=latency_ms,
+        )
     # ── 子类实现 ──────────────────────────────────────────────
 
     async def _execute(self, db, context: dict, events: list[dict]) -> dict:

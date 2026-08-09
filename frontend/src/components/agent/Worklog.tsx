@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { ToolCallCard, type ToolCallItem } from './ToolCallCard'
 
 /* ---------- Agent 工作日志（工具/活动卡片组） ----------
@@ -20,6 +20,21 @@ export const Worklog = memo(function Worklog({
   const [open, setOpen] = useState(defaultOpen)
   const running = items.filter((i) => i.status === 'running').length
   if (items.length === 0) return null
+  const knownIds = new Set(items.map((item) => item.id))
+  const children = new Map<string, ToolCallItem[]>()
+  for (const item of items) {
+    if (!item.parentId || !knownIds.has(item.parentId)) continue
+    const siblings = children.get(item.parentId) ?? []
+    siblings.push(item)
+    children.set(item.parentId, siblings)
+  }
+  const renderItem = (item: ToolCallItem, depth = 0): ReactNode => (
+    <div key={item.id} className={depth > 0 ? 'worklog__child' : undefined}>
+      <ToolCallCard item={item} />
+      {(children.get(item.id) ?? []).map((child) => renderItem(child, depth + 1))}
+    </div>
+  )
+  const roots = items.filter((item) => !item.parentId || !knownIds.has(item.parentId))
 
   return (
     <div className="worklog">
@@ -27,9 +42,14 @@ export const Worklog = memo(function Worklog({
         className="worklog__head"
         role="button"
         tabIndex={0}
+        aria-expanded={open}
+        aria-label={open ? `收起${title}` : `展开${title}`}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') setOpen((o) => !o)
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setOpen((o) => !o)
+          }
         }}
       >
         {running > 0 && <span className="worklog__spinner" />}
@@ -41,9 +61,7 @@ export const Worklog = memo(function Worklog({
       </div>
       {open && (
         <div className="worklog__items">
-          {items.map((it) => (
-            <ToolCallCard key={it.id} item={it} />
-          ))}
+          {roots.map((item) => renderItem(item))}
         </div>
       )}
     </div>

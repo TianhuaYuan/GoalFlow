@@ -10,6 +10,7 @@ export type ToolCallStatus = 'running' | 'complete' | 'incomplete'
 
 export interface ToolCallItem {
   id: string
+  parentId?: string
   name: string
   status: ToolCallStatus
   /** 进度/状态文案（Cortex worker_progress 的 message） */

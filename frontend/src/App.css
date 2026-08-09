@@ -1,12 +1,12 @@
-/* ============ 设计 Token（shadcn 风格） ============ */
+/* ============ 设计 Token（对齐 Open WebUI：中性灰 OKLCH + 多主题） ============ */
 :root {
-  --bg: #0b0d11;
-  --surface: #12151b;
-  --surface-2: #171b22;
+  --bg: oklch(0.16 0 0);
+  --surface: oklch(0.2 0 0);
+  --surface-2: oklch(0.27 0 0);
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #e6e8ec;
-  --muted: #8b919c;
+  --text: oklch(0.92 0 0);
+  --muted: oklch(0.69 0 0);
   --primary: #4f8cff;
   --primary-strong: #3a74e0;
   --primary-soft: rgba(79, 140, 255, 0.14);
@@ -21,17 +21,27 @@
   --radius-xl: calc(var(--radius) * 1.33);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   --sidebar-w: 216px;
+
+  /* 图表分类色板：chart-1~4 指向语义色（随主题切换自动适配），
+     chart-5~7 为固定类别色，跨主题均清晰可见。供 recharts/xyflow 运行时读取。 */
+  --chart-1: var(--primary);
+  --chart-2: var(--success);
+  --chart-3: var(--warning);
+  --chart-4: var(--danger);
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --chart-7: #2dd4bf;
 }
 
-/* ============ 浅色模式（结构预留；默认仍为暗色，切换 UI 未做） ============ */
+/* 浅色模式（由主题引擎切换 .light 类启用） */
 .light {
-  --bg: #f5f6f8;
+  --bg: oklch(0.98 0 0);
   --surface: #ffffff;
-  --surface-2: #eef0f3;
+  --surface-2: oklch(0.94 0 0);
   --border: rgba(15, 23, 42, 0.1);
   --border-strong: rgba(15, 23, 42, 0.18);
-  --text: #1a1d23;
-  --muted: #6b7280;
+  --text: oklch(0.27 0 0);
+  --muted: oklch(0.51 0 0);
   --primary: #2563eb;
   --primary-strong: #1d4ed8;
   --primary-soft: rgba(37, 99, 235, 0.1);
@@ -41,6 +51,23 @@
   --shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
 }
 
+/* OLED 纯黑模式（由主题引擎切换 .oled 类启用） */
+.oled {
+  --bg: #000000;
+  --surface: #050505;
+  --surface-2: #0a0a0a;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: oklch(0.92 0 0);
+  --muted: oklch(0.69 0 0);
+  --primary: #4f8cff;
+  --primary-strong: #3a74e0;
+  --primary-soft: rgba(79, 140, 255, 0.14);
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+}
+
 /* ============ 统一 focus ring（键盘焦点，参考 shadcn-ui） ============ */
 :focus-visible {
   outline: none;
@@ -48,122 +75,8 @@
   border-color: var(--primary);
 }
 
-/* ============ 布局 ============ */
-.layout {
-  display: flex;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
-}
-
-.sidebar {
-  width: var(--sidebar-w);
-  flex-shrink: 0;
-  border-right: 1px solid var(--border);
-  padding: 18px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow-y: auto;
-}
-
-.brand {
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  padding: 4px 12px;
-  background: linear-gradient(135deg, var(--primary), #a78bfa);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.brand-sub {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 0 12px;
-  margin-top: -12px;
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 14px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.nav-item:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.nav-item--active {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
-.nav-item__icon {
-  width: 18px;
-  text-align: center;
-}
-
-.main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.topbar {
-  height: 52px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 24px;
-  backdrop-filter: blur(8px);
-  background: rgba(11, 13, 17, 0.7);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.topbar__title {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.usage-pill {
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
-
-.content {
-  flex: 1;
-  padding: 24px;
-  overflow-y: auto;
-  max-width: 1080px;
-  width: 100%;
-  margin: 0 auto;
-}
+/* ============ 布局（旧三栏 .layout/.sidebar/.topbar/.content 已废弃，
+   由 AppShell 的 Tailwind 工具类 + IconRail/Sidebar/RightPanel 接管） ============ */
 
 /* ============ 通用 ============ */
 .page {
@@ -745,10 +658,11 @@
   line-height: 1.6;
 }
 
+/* OWUI 式聊天气泡：中性灰底 + 表单蓝点缀，rounded-3xl，细分割，流式 caret */
 .bubble {
-  max-width: 86%;
+  max-width: 90%;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 18px;
   font-size: 14px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -757,16 +671,17 @@
 
 .bubble--user {
   align-self: flex-end;
-  background: var(--primary);
-  color: #fff;
-  border-bottom-right-radius: 4px;
+  background: var(--primary-soft);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-bottom-right-radius: 6px;
 }
 
 .bubble--assistant {
   align-self: flex-start;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: 6px;
 }
 
 .bubble--streaming {
@@ -778,11 +693,13 @@
   gap: 8px;
   padding: 12px;
   border-top: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .chat-panel__input .input {
   flex: 1;
+  border-radius: 999px;
+  padding-left: 16px;
 }
 
 /* 推理态折叠块（NextChat streamWithThink <think> 渲染） */
@@ -1010,6 +927,7 @@
 .agent-status--done { color: var(--success); border-color: var(--success); background: rgba(52, 211, 153, 0.1); }
 .agent-status--failed { color: var(--danger); border-color: var(--danger); background: rgba(248, 113, 113, 0.1); }
 .agent-status--cancelled { color: var(--muted); }
+.agent-status--recoverable { color: var(--warning); border-color: var(--warning); background: rgba(251, 191, 36, 0.12); }
 
 .agent-nodes {
   display: flex;
@@ -1057,6 +975,18 @@
   font-family: ui-monospace, monospace;
 }
 
+.agent-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-metrics__error { color: var(--danger); }
+
 .agent-tokens {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1077,40 +1007,6 @@
 
 .agent-caret { color: var(--primary); animation: thinkPulse 0.8s ease-in-out infinite; }
 
-.agent-log {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.agent-log__item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text);
-  padding: 3px 0;
-  border-bottom: 1px dashed var(--border);
-}
-
-.agent-log__role {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  flex-shrink: 0;
-  font-family: ui-monospace, monospace;
-}
-
-.agent-log__pct {
-  margin-left: auto;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .agent-snapshot {
   margin-top: 8px;
   padding: 10px;
@@ -1120,10 +1016,6 @@
   overflow-x: auto;
   max-height: 300px;
   overflow-y: auto;
-}
-
-.agent-approval {
-  border-color: var(--warning);
 }
 
 /* ============ Agent 工具/活动卡片（assistant-ui tool-fallback 移植） ============ */
@@ -1273,6 +1165,12 @@
   flex-direction: column;
   gap: 6px;
   padding: 0 10px 10px;
+}
+
+.worklog__child {
+  margin-left: 16px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
 }
 
 /* ---------- 审批卡（CopilotKit interrupt 内嵌对话流移植） ---------- */
@@ -1592,17 +1490,6 @@
   flex-direction: column;
   gap: 10px;
 }
-/* resize-handle（拖拽调宽） */
-.resize-handle {
-  width: 4px;
-  flex-shrink: 0;
-  cursor: col-resize;
-  background: transparent;
-  transition: background 0.15s;
-}
-.resize-handle:hover, .resize-handle--active {
-  background: var(--primary);
-}
 /* 工作台卡片 */
 .rp-card {
   border: 1px solid var(--border);
@@ -1620,27 +1507,4 @@
 .rp-card__value {
   font-size: 16px;
   font-weight: 700;
-}
-/* sidebar 展开/折叠 toggle */
-.sidebar-toggle {
-  position: fixed;
-  right: 12px;
-  bottom: 88px;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 16px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  transition: background 0.15s;
-}
-.sidebar-toggle:hover {
-  background: var(--primary-soft);
-  border-color: var(--primary);
 }

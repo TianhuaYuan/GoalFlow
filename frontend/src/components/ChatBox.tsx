@@ -4,6 +4,7 @@ import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useSmoothText } from '../hooks/useSmoothText'
 import { MarkdownText } from './MarkdownText'
 import { useSpeechInput } from '../hooks/useSpeechInput'
+import { MessageSquare, X, Mic, Square, Send } from 'lucide-react'
 
 interface Conv {
   id: number
@@ -305,7 +306,7 @@ export default function ChatBox() {
     <>
       {/* 浮动按钮 */}
       <button className="chat-fab" onClick={() => setOpen((o) => !o)} aria-label="有上下文问答">
-        {open ? '✕' : '💬'}
+        {open ? <X size={20} /> : <MessageSquare size={20} />}
       </button>
 
       {open && (
@@ -338,7 +339,7 @@ export default function ChatBox() {
             {loading && <div className="muted">加载中…</div>}
             {!loading && messages.length === 0 && (
               <div className="muted chat-hint">
-                问任何学习问题。Cortex 会结合你的画像、当前薄弱点和知识库回答。
+                问任何学习问题。职业教练会结合你的画像、当前薄弱点和知识库回答。
               </div>
             )}
             {messages.map((m) => (
@@ -378,7 +379,7 @@ export default function ChatBox() {
                     : '点击开始语音输入（zh-CN）'
               }
             >
-              {speech.listening ? '⏹' : '🎤'}
+              {speech.listening ? <Square size={16} /> : <Mic size={16} />}
             </button>
             <input
               className="input"
@@ -394,7 +395,7 @@ export default function ChatBox() {
               </button>
             ) : (
               <button className="btn" onClick={send} disabled={!input.trim() || !convId}>
-                发送
+                <Send size={16} /> 发送
               </button>
             )}
           </div>

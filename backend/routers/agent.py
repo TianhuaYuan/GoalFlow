@@ -20,7 +20,7 @@ from core.exceptions import AppError, NotFoundError
 from models.agent import AgentEvent, AgentRun
 from schemas.agent import AgentRunRequest, ApproveRequest, ResumeRequest
 from services.agent.common import _sse_event
-from services.agent.runner import cancel_run, resume_run, start_run
+from services.agent.runner import cancel_run, resume_run, start_run, transition_run_status
 from services.agent.workers.registry import INTENT_PLAN
 from services.llm.client import get_llm_client
 
@@ -39,6 +39,10 @@ def _run_to_dict(run: AgentRun) -> dict:
         "intent": run.intent,
         "status": run.status,
         "state_snapshot": run.state_snapshot,
+        "owner_id": run.owner_id,
+        "lease_until": run.lease_until.isoformat() if run.lease_until else None,
+        "heartbeat_at": run.heartbeat_at.isoformat() if run.heartbeat_at else None,
+        "attempt": run.attempt,
         "created_at": run.created_at.isoformat() if run.created_at else None,
         "updated_at": run.updated_at.isoformat() if run.updated_at else None,
     }
@@ -93,7 +97,7 @@ async def stream_run(run_id: int, after: int = 0, db: AsyncSession = Depends(get
             .order_by(AgentEvent.id)
         )
         for event in result.scalars():
-            yield _sse_event(event.event_type, event.payload)
+            yield _sse_event(event.event_type, {**event.payload, "event_seq": event.id})
             last_id = event.id
             last_sent = time.time()
 
@@ -109,7 +113,7 @@ async def stream_run(run_id: int, after: int = 0, db: AsyncSession = Depends(get
                 .order_by(AgentEvent.id)
             )
             for event in result.scalars():
-                yield _sse_event(event.event_type, event.payload)
+                yield _sse_event(event.event_type, {**event.payload, "event_seq": event.id})
                 last_id = event.id
                 last_sent = time.time()
 
@@ -144,12 +148,12 @@ async def resume(run_id: int, body: ResumeRequest, db: AsyncSession = Depends(ge
     run = await db.get(AgentRun, run_id)
     if run is None:
         raise NotFoundError("运行不存在")
-    if run.status not in ("running", "awaiting_approval"):
+    if run.status not in ("awaiting_approval", "recoverable"):
         raise AppError("该运行不可恢复", status_code=400, error_code="not_resumable")
 
     llm_client = await get_llm_client(db)
-    run.status = "running"
-    await db.commit()
+    if not await transition_run_status(run.id, ("awaiting_approval", "recoverable"), "running"):
+        raise AppError("该运行已被其他请求恢复", status_code=409, error_code="resume_conflict")
     resume_run(run.id, run.thread_id, run.intent, body.value, llm_client)
     return {"ok": True, "run_id": run.id, "status": "running"}
 
@@ -164,8 +168,8 @@ async def approve(run_id: int, body: ApproveRequest, db: AsyncSession = Depends(
         raise AppError("该运行不在等待审批状态", status_code=400, error_code="not_awaiting_approval")
 
     llm_client = await get_llm_client(db)
-    run.status = "running"
-    await db.commit()
+    if not await transition_run_status(run.id, ("awaiting_approval",), "running"):
+        raise AppError("该审批已被其他请求处理", status_code=409, error_code="approval_conflict")
     resume_run(run.id, run.thread_id, run.intent, {"approved": body.approved, "note": body.note}, llm_client)
     return {"ok": True, "run_id": run.id, "status": "running", "approved": body.approved}
 
@@ -176,6 +180,8 @@ async def cancel(run_id: int, db: AsyncSession = Depends(get_db)):
     run = await db.get(AgentRun, run_id)
     if run is None:
         raise NotFoundError("运行不存在")
+    if run.status in _TERMINAL_STATUSES:
+        return {"ok": True, "run_id": run.id, "status": run.status}
     cancel_run(run.id)
     return {"ok": True, "run_id": run.id}
 
@@ -196,10 +202,23 @@ async def get_run(run_id: int, db: AsyncSession = Depends(get_db)):
             select(AgentEvent).where(AgentEvent.run_id == run_id).order_by(AgentEvent.id)
         )
     ).scalars().all()
+    metrics = {
+        "event_count": len(events),
+        "latency_ms": sum(e.latency_ms or 0 for e in events),
+        "prompt_tokens": sum(e.prompt_tokens or 0 for e in events),
+        "completion_tokens": sum(e.completion_tokens or 0 for e in events),
+        "error_count": sum(1 for e in events if e.event_type == "error"),
+    }
     return {
         **_run_to_dict(run),
+        "metrics": metrics,
         "events": [
-            {"id": e.id, "type": e.event_type, "payload": e.payload, "created_at": e.created_at.isoformat() if e.created_at else None}
+            {
+                "id": e.id,
+                "type": e.event_type,
+                "payload": {**e.payload, "event_seq": e.id},
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
             for e in events
         ],
     }

@@ -14,11 +14,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from sqlalchemy import text
-
 from core.config import settings
 from core.database import Base, engine
 from core.exceptions import register_exception_handlers
+from core.migrations import ensure_schema
 from routers import agent, blindspots, conversations, export, feynman, health, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
 
 # 导入全部模型，保证 Base.metadata 完整（create_all 建表）
@@ -34,29 +33,16 @@ async def lifespan(app: FastAPI):
     from core.database import init_db
 
     await init_db()
-    # 本地应用：启动期直接建表（迁移策略后续里程碑再引入）
+    # 建表只负责新表；字段演进由版本化 migration runner 负责。
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # 幂等迁移：create_all 不会修改已存在的表，BKT 参数列需手动补列。
-        # PRAGMA table_info 查缺列，缺哪个补哪个，重复启动安全（无迁移框架）。
-        _bkt_cols = ("p_learn", "p_forget", "p_slip", "p_guess")
-        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(skill_topics)"))).fetchall()}
-        for _col in _bkt_cols:
-            if _col not in _existing:
-                await conn.execute(text(f"ALTER TABLE skill_topics ADD COLUMN {_col} FLOAT"))
-        # usage_records 幂等迁移（usage 去重 + 按模型明细）：缺列补列，唯一索引名对齐模型 __table_args__。
-        # provider/model 列支撑 /api/usage/summary 的 by_model 分组（lobe-chat UsageCounter byModel）。
-        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(usage_records)"))).fetchall()}
-        for _col, _typ in (("request_id", "VARCHAR(64)"), ("provider", "VARCHAR(32)"), ("model", "VARCHAR(128)")):
-            if _col not in _existing:
-                await conn.execute(text(f"ALTER TABLE usage_records ADD COLUMN {_col} {_typ}"))
-        await conn.execute(
-            text("CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_records_request_id ON usage_records (request_id)")
-        )
-        # targets 幂等迁移：验收标准列（目标管理补全）。缺列补列，重复启动安全（无迁移框架）。
-        _existing = {row[1] for row in (await conn.execute(text("PRAGMA table_info(targets)"))).fetchall()}
-        if "acceptance_criteria" not in _existing:
-            await conn.execute(text("ALTER TABLE targets ADD COLUMN acceptance_criteria TEXT"))
+        schema_version = await ensure_schema(conn)
+    logger.info("database schema version=%s", schema_version)
+    from services.agent.runner import recover_stale_runs
+
+    recovered = await recover_stale_runs()
+    if recovered:
+        logger.warning("marked %s stale AgentRun records recoverable", recovered)
     logger.info("Cortex 启动：data_dir=%s", settings.data_dir)
     yield
     from services.agent.checkpointer import close_checkpointer

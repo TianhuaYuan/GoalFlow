@@ -69,6 +69,43 @@ async def test_stream_replay(client):
     assert "event: run_status" in text
     assert "event: complete" in text
 
+    detail = (await client.get(f"/api/agent/runs/{run_id}")).json()
+    events = detail["events"]
+    node_starts = {
+        e["payload"]["node"]: e["payload"]["event_id"]
+        for e in events
+        if e["type"] == "node_start" and e["payload"].get("node")
+    }
+    node_ends = [e for e in events if e["type"] == "node_end"]
+    assert events
+    assert all(e["payload"].get("event_id") for e in events)
+    assert all(isinstance(e["payload"].get("event_seq"), int) for e in events)
+    assert all(
+        isinstance(e["payload"].get("latency_ms"), int)
+        for e in events
+        if e["type"] == "node_end"
+    )
+    assert any(
+        e["payload"].get("parent_event_id") == node_starts.get(e["payload"].get("node"))
+        for e in node_ends
+    )
+    assert any(
+        e["payload"].get("evaluation", {}).get("evaluator") == "evidence_judge"
+        for e in node_ends
+    )
+
+    first_seq = min(e["payload"]["event_seq"] for e in events)
+    async with client.stream("GET", f"/api/agent/stream/{run_id}?after={first_seq}") as s:
+        resumed_mid_run = (await s.aread()).decode("utf-8")
+    assert "event: node_end" in resumed_mid_run
+    assert "event: complete" in resumed_mid_run
+
+    last_seq = max(e["payload"]["event_seq"] for e in events)
+    async with client.stream("GET", f"/api/agent/stream/{run_id}?after={last_seq}") as s:
+        resumed = (await s.aread()).decode("utf-8")
+    assert "event: complete" in resumed
+    assert "event: node_end" not in resumed
+
 
 async def test_cancel_running(client, monkeypatch):
     """运行中 cancel → cancelled（用慢 LLM 拖住运行）。"""

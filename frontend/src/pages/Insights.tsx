@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PolarAngleAxis, PolarGrid, Radar, RadarChart, ResponsiveContainer } from 'recharts'
 import { api } from '../api'
+import { useCssVar } from '../theme/useCssVar'
 
 interface Blindspot {
   id: number
@@ -35,6 +36,9 @@ export default function Insights() {
   const [msg, setMsg] = useState('')
   const [probes, setProbes] = useState<Record<number, Probe>>({})
   const [progress, setProgress] = useState<Record<number, number[]>>({})
+
+  // recharts 的 stroke/fill 属性不解析 CSS var()，故运行时读取主题主色
+  const primary = useCssVar('--primary')
 
   const loadProgress = async (id: number) => {
     try {
@@ -115,7 +119,7 @@ export default function Insights() {
             <RadarChart data={radarData} outerRadius="70%">
               <PolarGrid />
               <PolarAngleAxis dataKey="topic" tick={{ fontSize: 12 }} />
-              <Radar dataKey="mastery" stroke="#2563eb" fill="#2563eb" fillOpacity={0.25} />
+              <Radar dataKey="mastery" stroke={primary} fill={primary} fillOpacity={0.25} />
             </RadarChart>
           </ResponsiveContainer>
         </div>

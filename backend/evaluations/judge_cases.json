@@ -1,0 +1,55 @@
+[
+  {
+    "case_id": "research.accept.complete",
+    "evaluator": "research_quality",
+    "state": {
+      "worker_results": [
+        {
+          "worker": "researcher",
+          "output": {
+            "summary": "从基础到实践",
+            "directions": [{"name": "fundamentals"}]
+          }
+        }
+      ],
+      "round": 0
+    },
+    "expected_decision": "accept"
+  },
+  {
+    "case_id": "research.retry.missing-output",
+    "evaluator": "research_quality",
+    "state": {"worker_results": [], "round": 0},
+    "expected_decision": "retry",
+    "min_reasons": 1
+  },
+  {
+    "case_id": "plan.accept.draft",
+    "evaluator": "plan_quality",
+    "state": {
+      "result": {"plan": {"plan_id": 1, "title": "路线", "status": "draft"}}
+    },
+    "expected_decision": "accept"
+  },
+  {
+    "case_id": "mri.escalate.no-evidence",
+    "evaluator": "mri_evidence",
+    "state": {
+      "result": {"profiles": [{"pattern_type": "causal_gap", "evidence": []}]}
+    },
+    "expected_decision": "escalate",
+    "min_reasons": 1
+  },
+  {
+    "case_id": "report.escalate.impossible-counts",
+    "evaluator": "report_consistency",
+    "state": {
+      "result": {
+        "stats": {"quiz_attempts": 1, "quiz_correct": 2, "accuracy": 2},
+        "blindspots": []
+      }
+    },
+    "expected_decision": "escalate",
+    "min_reasons": 2
+  }
+]

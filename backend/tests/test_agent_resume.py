@@ -80,3 +80,29 @@ async def test_resume_completes_and_side_effect_once(client, monkeypatch):
     plans = (await client.get("/api/plans")).json()["plans"]
     assert len(plans) == 1
     assert plans[0]["status"] == "active"
+
+
+async def test_concurrent_resume_only_one_request_wins(client, monkeypatch):
+    """resume 的 CAS 状态转换阻止同一个 checkpoint 被并发消费两次。"""
+    async def _fake_web_search(q, limit=5):
+        return []
+
+    monkeypatch.setattr("services.research._web_search", _fake_web_search)
+    target_id = await _setup_target(client)
+    resp = await client.post(
+        "/api/agent/run",
+        json={"intent": "plan_generate", "context": {"target_id": target_id}},
+    )
+    run_id = resp.json()["run_id"]
+    await _wait_status(client, run_id, "awaiting_approval")
+
+    responses = await asyncio.gather(
+        client.post(f"/api/agent/runs/{run_id}/resume", json={"value": {"approved": True}}),
+        client.post(f"/api/agent/runs/{run_id}/resume", json={"value": {"approved": True}}),
+    )
+
+    assert sum(response.status_code == 200 for response in responses) == 1
+    assert all(response.status_code in {200, 409} for response in responses)
+    await _wait_status(client, run_id, "done")
+    plans = (await client.get("/api/plans")).json()["plans"]
+    assert len(plans) == 1

@@ -16,7 +16,15 @@ from langgraph.graph import END, START, StateGraph
 
 from services.agent.plan_gate import _make_plan_gate_node
 from services.agent.state import AgentState
+from services.agent.contracts import ROLE_OUTPUT_SCHEMAS, WorkerResult
 from services.agent.workers.registry import INTENT_PLAN, WORKERS
+from services.agent.workflow import get_workflow_spec
+from services.agent.quality import (
+    evaluate_mri_evidence,
+    evaluate_plan_quality,
+    evaluate_report_consistency,
+    evaluate_research_quality,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +54,31 @@ def _make_worker_node(worker):
     """
 
     async def _node(state: dict) -> dict:
-        result = await worker.run(state.get("context") or {})
-        result["worker"] = worker.role
-        node_result: dict = {"worker_results": [result]}
+        context = dict(state.get("context") or {})
+        context.setdefault("_run_id", state.get("run_id"))
+        context.setdefault("_intent", state.get("intent"))
+        context.setdefault("_upstream_results", state.get("worker_results") or [])
+        result = await worker.run_typed(
+            context, caused_by=state.get("intent")
+        )
+        if result.status == "succeeded":
+            output_schema = ROLE_OUTPUT_SCHEMAS.get(worker.role)
+            if output_schema is not None:
+                try:
+                    result.output = output_schema.model_validate(result.output).model_dump(mode="json")
+                except Exception as exc:  # noqa: BLE001
+                    result = WorkerResult.failure(
+                        worker.role,
+                        error={
+                            "code": "invalid_worker_output",
+                            "message": str(exc),
+                            "category": "validation",
+                            "retryable": False,
+                        },
+                        events=result.events,
+                        caused_by=result.caused_by,
+                    )
+        node_result: dict = {"worker_results": [result.model_dump(mode="json")]}
         if not result.get("ok"):
             node_result["errors"] = [
                 {"role": worker.role, "message": result.get("error") or "degraded"}
@@ -90,12 +120,36 @@ def _make_aggregate_node(intent: str):
         entries = state.get("worker_results") or []
         by_worker: dict = {}
         for e in entries:
-            if isinstance(e, dict) and e.get("worker"):
-                by_worker[e["worker"]] = e
+            try:
+                result = WorkerResult.model_validate(e)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("invalid worker result ignored: %s", exc)
+                continue
+            if result.worker:
+                by_worker[result.worker] = result.model_dump(mode="json")
         return {"result": _assemble(intent, by_worker)}
 
     _aggregate.__name__ = "aggregate"
     return _aggregate
+
+
+async def _research_quality_gate(state: dict) -> dict:
+    return {"quality": evaluate_research_quality(state), "round": (state.get("round") or 0) + 1}
+
+
+def _route_research_quality(state: dict) -> str:
+    decision = (state.get("quality") or {}).get("decision")
+    return "retry" if decision == "retry" else "continue"
+
+
+def _make_evaluation_node(evaluator):
+    async def _evaluate(state: dict) -> dict:
+        evaluation = evaluator(state)
+        result = dict(state.get("result") or {})
+        result["evaluation"] = evaluation
+        return {"evaluations": [evaluation], "result": result}
+
+    return _evaluate
 
 
 def build_agent_graph(intent: str, db_factory, llm_client, checkpointer=None):
@@ -110,6 +164,7 @@ def build_agent_graph(intent: str, db_factory, llm_client, checkpointer=None):
     if intent not in INTENT_PLAN:
         raise KeyError(f"未知 intent: {intent}")
     spec = INTENT_PLAN[intent]
+    workflow = get_workflow_spec(intent)
 
     g = StateGraph(AgentState)
     for role in spec["workers"]:
@@ -120,18 +175,54 @@ def build_agent_graph(intent: str, db_factory, llm_client, checkpointer=None):
         )
     g.add_node("aggregate", _trace_node("aggregate", _make_aggregate_node(intent)))
 
-    # 并行 fan-out：START → 各 worker → aggregate（LangGraph 并发兄弟节点）
-    for role in spec["workers"]:
-        g.add_edge(START, f"worker_{role}")
-        g.add_edge(f"worker_{role}", "aggregate")
+    if intent == "plan_generate":
+        # Research output is an explicit upstream dependency of planning.
+        g.add_edge(START, "worker_researcher")
+        g.add_node("research_quality_gate", _trace_node("research_quality_gate", _research_quality_gate))
+        g.add_edge("worker_researcher", "research_quality_gate")
+        g.add_conditional_edges(
+            "research_quality_gate",
+            _route_research_quality,
+            {"retry": "worker_researcher", "continue": "worker_planner"},
+        )
+        g.add_edge("worker_planner", "aggregate")
+        if not workflow.can_transition("researcher", "planner"):
+            raise ValueError("plan_generate workflow missing researcher → planner transition")
+    else:
+        # Other intents retain parallel fan-out where workers are independent.
+        for role in spec["workers"]:
+            g.add_edge(START, f"worker_{role}")
+            g.add_edge(f"worker_{role}", "aggregate")
 
     if spec.get("gate"):
+        g.add_node(
+            "plan_judge",
+            _trace_node("plan_judge", _make_evaluation_node(evaluate_plan_quality)),
+        )
+        g.add_edge("aggregate", "plan_judge")
         g.add_node(
             "plan_gate",
             _trace_node("plan_gate", _make_plan_gate_node(db_factory)),
         )
-        g.add_edge("aggregate", "plan_gate")
+        g.add_edge("plan_judge", "plan_gate")
         g.add_edge("plan_gate", END)
+    elif intent == "mri":
+        g.add_node(
+            "evidence_judge",
+            _trace_node("evidence_judge", _make_evaluation_node(evaluate_mri_evidence)),
+        )
+        g.add_edge("aggregate", "evidence_judge")
+        g.add_edge("evidence_judge", END)
+    elif intent == "weekly_report":
+        g.add_node(
+            "report_consistency_judge",
+            _trace_node(
+                "report_consistency_judge",
+                _make_evaluation_node(evaluate_report_consistency),
+            ),
+        )
+        g.add_edge("aggregate", "report_consistency_judge")
+        g.add_edge("report_consistency_judge", END)
     else:
         g.add_edge("aggregate", END)
 

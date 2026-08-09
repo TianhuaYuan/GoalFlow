@@ -1,0 +1,39 @@
+{
+  "schema_version": "intent-golden.v1",
+  "intents": {
+    "mri": {
+      "input": {"context": {}},
+      "nodes": ["worker_pattern_miner", "aggregate", "evidence_judge"],
+      "result_keys": ["profiles", "count", "evaluation"]
+    },
+    "weekly_report": {
+      "input": {"context": {}},
+      "nodes": [
+        "worker_stats",
+        "worker_meta_coach",
+        "worker_pattern_miner",
+        "worker_mastery_judge",
+        "aggregate",
+        "report_consistency_judge"
+      ],
+      "result_keys": ["stats", "policy", "blindspots", "regrades", "evaluation"]
+    },
+    "plan_generate": {
+      "input": {"context": {"target_id": 1}},
+      "nodes": [
+        "worker_researcher",
+        "research_quality_gate",
+        "worker_planner",
+        "aggregate",
+        "plan_judge",
+        "plan_gate"
+      ],
+      "result_keys": ["plan", "research", "evaluation"]
+    },
+    "obsidian_export": {
+      "input": {"context": {"tier": "full"}},
+      "nodes": ["worker_vault", "aggregate"],
+      "result_keys": ["vault_path", "count", "tier"]
+    }
+  }
+}

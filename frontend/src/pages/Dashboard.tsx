@@ -69,7 +69,7 @@ export default function Dashboard() {
   const remindMe = () => {
     if ('Notification' in window) {
       Notification.requestPermission().then((perm) => {
-        if (perm === 'granted') new Notification('Cortex', { body: '别忘了今天的学习任务哦' })
+        if (perm === 'granted') new Notification('职业教练', { body: '别忘了今天的学习任务哦' })
       })
     }
   }
@@ -144,7 +144,7 @@ export default function Dashboard() {
               <div className="card__value">{report.blindspot_count}</div>
             </div>
           </div>
-          <ul style={{ margin: '10px 0 0', fontSize: 13, color: '#888' }}>
+          <ul style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--muted)' }}>
             {report.suggestions.map((s, i) => (
               <li key={i}>{s}</li>
             ))}
