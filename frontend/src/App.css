@@ -1514,6 +1514,29 @@
 
 /* ================================================================
    Cortex console redesign
+
+.page-loading {
+  min-height: 50vh;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.page-loading__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 14%, transparent);
+  animation: page-loading-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes page-loading-pulse {
+  0%, 100% { transform: scale(.8); opacity: .5; }
+  50% { transform: scale(1); opacity: 1; }
+}
    Reference direction: Open WebUI's quiet surfaces, persistent nav,
    compact controls and content-first workspace. The data layer and
    existing page components remain unchanged.

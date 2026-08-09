@@ -40,7 +40,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
       <div className="ow-search-palette" role="dialog" aria-modal="true" aria-label="搜索学习内容">
         <div className="ow-search-palette__input">
           <Search size={18} />
-          <input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="跳转到页面或搜索功能…" />
+          <input aria-label="搜索学习内容" ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="跳转到页面或搜索功能…" />
           <button className="ow-icon-button" onClick={onClose} aria-label="关闭搜索" type="button"><X size={16} /></button>
         </div>
         <div className="ow-search-palette__hint"><Command size={12} /> 快速导航 <span>Esc 关闭</span></div>

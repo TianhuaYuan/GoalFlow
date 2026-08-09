@@ -20,8 +20,10 @@ export function RightPanel({ open, onClose }: { open: boolean; onClose: () => vo
     return todayTasks.filter((task) => task.scheduled_date !== null && task.scheduled_date < today && task.status !== 'done').length
   }, [todayTasks])
 
+  if (!open) return null
+
   return (
-    <aside className={`ow-workbench${open ? ' ow-workbench--open' : ''}`} aria-hidden={!open}>
+    <aside className="ow-workbench ow-workbench--open">
       <div className="ow-workbench__head">
         <div><span className="ow-eyebrow">WORKBENCH</span><strong>学习工作台</strong></div>
         <button className="ow-icon-button" onClick={onClose} aria-label="关闭学习工作台" type="button"><X size={16} /></button>

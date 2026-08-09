@@ -155,6 +155,7 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
   const epochRef = useRef<string | null>(null)
   const lastSeqRef = useRef(-1)
   const thinkState = useRef<ThinkState>({ ...EMPTY_THINK })
+  const bootstrappedRef = useRef(false)
   // rAF 打字机平滑（精简自 assistant-ui useSmooth）：只对"流式中"的正文平滑
   const smoothBody = useSmoothText(draftBody, streaming)
   // 自动吸底 + 用户滚动锁定（精简自 lobe-chat useAutoScroll）
@@ -304,7 +305,9 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
   }
 
   useEffect(() => {
-    if (open || fullPage) loadConvs()
+    if (!(open || fullPage) || bootstrappedRef.current) return
+    bootstrappedRef.current = true
+    loadConvs()
   }, [open, fullPage])
 
   const chatPanel = (
@@ -349,7 +352,7 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
         <button className={`chat-input__tool${speech.listening ? ' chat-input__tool--recording' : ''}`} onClick={() => (speech.listening ? speech.stop() : speech.start())} disabled={!speech.supported || streaming || !convId} title={!speech.supported ? '当前浏览器不支持语音输入' : '语音输入'} type="button">
           {speech.listening ? <Square size={16} /> : <Mic size={16} />}
         </button>
-        <input className="input" placeholder="问 Cortex 一个问题…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} disabled={streaming || !convId} />
+        <input aria-label="发送给 Cortex 的消息" className="input" placeholder="问 Cortex 一个问题…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} disabled={streaming || !convId} />
         {streaming ? <button className="chat-send chat-send--stop" onClick={stopGenerate} type="button"><Square size={15} /></button> : <button className="chat-send" onClick={send} disabled={!input.trim() || !convId} type="button"><Send size={15} /></button>}
       </div>
       <div className="chat-panel__foot">Cortex 可能会出错，请核对重要信息</div>
