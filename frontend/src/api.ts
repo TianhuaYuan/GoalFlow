@@ -12,13 +12,25 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return resp.json()
 }
 
+async function upload<T>(path: string, body: FormData): Promise<T> {
+  const resp = await fetch(`${BASE}${path}`, { method: 'POST', body })
+  if (!resp.ok) {
+    const payload = await resp.json().catch(() => ({}))
+    throw new Error((payload as { message?: string }).message || `请求失败 (${resp.status})`)
+  }
+  return resp.json()
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
   put: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
+  patch: <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  upload: <T>(path: string, body: FormData) => upload<T>(path, body),
 }
 
 /* ---------- SSE 流式消费（从 ChatBox 抽出，AgentStudio 复用） ---------- */

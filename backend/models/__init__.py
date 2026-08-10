@@ -2,7 +2,9 @@
 
 from models.agent import AgentActionExecution, AgentEvent, AgentRun
 from models.blindspot import BlindspotProfile
-from models.conversation import Conversation, Message
+from models.conversation import Conversation, ConversationAttachment, Message
+from models.learning_event import LearningEvent, LearningEvidence
+from models.intervention import InterventionProposal
 from models.fsrs import FsrsCard, RevisionQueue
 from models.incentive import FocusSession
 from models.material import Material
@@ -21,7 +23,11 @@ __all__ = [
     "AgentActionExecution",
     "BlindspotProfile",
     "Conversation",
+    "ConversationAttachment",
     "Message",
+    "LearningEvent",
+    "LearningEvidence",
+    "InterventionProposal",
     "FsrsCard",
     "RevisionQueue",
     "FocusSession",

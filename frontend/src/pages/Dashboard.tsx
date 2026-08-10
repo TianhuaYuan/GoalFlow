@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, CheckCircle2, Clock3, MessageSquare, Orbit, Sparkles, Target as TargetIcon, Zap } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, Clock3, ListTodo, MessageSquare, Orbit, Sparkles, Target as TargetIcon, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import type { Profile, Target, UsageSummary } from '../types'
+import { ErrorState } from '../components/layout/ProductPrimitives'
+import type { Profile, Target, Task, UsageSummary } from '../types'
 
 interface DailyReport {
   date: string
@@ -31,13 +32,17 @@ export default function Dashboard() {
   const [noteMsg, setNoteMsg] = useState('')
   const [stats, setStats] = useState<Stats | null>(null)
   const [focus, setFocus] = useState({ running: false, seconds: 0 })
+  const [nextTask, setNextTask] = useState<Task | null>(null)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
-    api.get<Profile>('/profile').then(setProfile).catch(() => {})
-    api.get<{ target: Target | null }>('/targets/active').then((r) => setTarget(r.target)).catch(() => {})
-    api.get<UsageSummary>('/usage/summary').then(setUsage).catch(() => {})
-    api.get<DailyReport>('/reports/daily').then(setReport).catch(() => {})
-    api.get<Stats>('/stats').then(setStats).catch(() => {})
+    const fail = (error: unknown) => setLoadError((error as Error).message || '学习概览加载失败')
+    api.get<Profile>('/profile').then(setProfile).catch(fail)
+    api.get<{ target: Target | null }>('/targets/active').then((r) => setTarget(r.target)).catch(fail)
+    api.get<UsageSummary>('/usage/summary').then(setUsage).catch(fail)
+    api.get<DailyReport>('/reports/daily').then(setReport).catch(fail)
+    api.get<Stats>('/stats').then(setStats).catch(fail)
+    api.get<{ tasks: Task[] }>('/tasks/today').then((r) => setNextTask(r.tasks.find((task) => task.status !== 'done') ?? null)).catch(fail)
   }, [])
 
   useEffect(() => {
@@ -85,6 +90,7 @@ export default function Dashboard() {
         </div>
         <div className="ow-home__date"><Clock3 size={14} /> {new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}</div>
       </section>
+      {loadError && <ErrorState message={loadError} onRetry={() => window.location.reload()} />}
 
       {!profile?.onboarding_done && (
         <div className="ow-onboarding-strip">
@@ -97,10 +103,10 @@ export default function Dashboard() {
       <section className="ow-home__hero">
         <div className="ow-home__hero-copy">
           <span className="ow-eyebrow">CURRENT TRACK</span>
-          <h2>{target?.title ?? '还没有学习主线'}</h2>
-          <p>{target?.description ?? '先设定一个目标，Cortex 会把它拆成可执行的路线和今天的任务。'}</p>
+          <h2>{nextTask?.title ?? target?.title ?? '还没有学习主线'}</h2>
+          <p>{nextTask ? (nextTask.description || '完成这一个最小动作，再根据结果调整后续计划。') : (target?.description ?? '先设定一个目标，Cortex 会把它拆成可执行的路线和今天的任务。')}</p>
           <div className="ow-home__hero-actions">
-            <Link className="btn" to={target ? '/roadmap' : '/settings'}>{target ? '继续学习' : '设定目标'} <ArrowUpRight size={15} /></Link>
+            <Link className="btn" to={nextTask ? '/tasks' : (target ? '/roadmap' : '/settings')}>{nextTask ? '去完成下一步' : (target ? '继续学习' : '设定目标')} <ArrowUpRight size={15} /></Link>
             <Link className="ow-text-link" to="/agent">打开 Agent Studio <ArrowUpRight size={14} /></Link>
           </div>
         </div>
@@ -148,7 +154,7 @@ export default function Dashboard() {
         <section className="card ow-home-panel ow-home-panel--links">
           <div className="ow-panel-heading"><div><span className="ow-eyebrow">SHORTCUTS</span><h3>下一步</h3></div></div>
           <div className="ow-shortcut-list">
-            <Link to="/tasks"><span><ListDot /> 今日任务</span><ArrowUpRight size={14} /></Link>
+            <Link to="/tasks"><span><ListTodo size={14} /> 今日任务</span><ArrowUpRight size={14} /></Link>
             <Link to="/quiz"><span><ListDot /> 开始一次自测</span><ArrowUpRight size={14} /></Link>
             <button onClick={remindMe} type="button"><span><ListDot /> 开启每日提醒</span><ArrowUpRight size={14} /></button>
           </div>

@@ -1,6 +1,6 @@
 # 🧠 Cortex
 
-**本地 AI 学习规划工具**——数据主权 + 认知模式学习 MRI + 学习飞轮闭环
+**本地优先、可私有 Web 部署的 AI 学习规划工具**——数据主权 + 认知模式学习 MRI + 学习飞轮闭环
 
 [![Python](https://img.shields.io/badge/python-3.12+-blue)](https://python.org)
 [![React](https://img.shields.io/badge/react-19-61dafb)](https://react.dev)
@@ -32,7 +32,7 @@
 | **💬 费曼讲回去** | 语音 V2（Web Speech API），证据化评估（LLM 评分 + 引用校验），迁移门控 |
 | **📝 自测复习** | AI 生成题库、LLM-as-Judge 判卷、FSRS 遗忘曲线、掌握度雷达、错题本 |
 | **📚 知识库** | AI 生成（联网搜索 + 溯源引用）+ 用户导入（PDF/Obsidian）→ 向量索引 → 知识覆盖识别 |
-| **🤖 多 Agent 编排** | LangGraph Supervisor + 7 专职 Worker（PatternMiner/MetaCoach/MasteryJudge…），SSE 流式，人类在环审批 |
+| **🤖 Capability Agent** | 事件驱动学习闭环；能力模块只能提交提案，状态和干预由确定性模块控制 |
 | **📈 洞察** | 能力图谱（React Flow）、认知盲区报告、统计趋势、学习轨迹 |
 | **🔄 自我进化** | Reflexion 三阶段（反思→自我批判→自我修正），策略版本化 + 回滚 |
 | **📦 Obsidian 导出** | MOC + 双链 + frontmatter + 三区分离（raw/curated/notes）+ git diff 审批 |
@@ -41,7 +41,18 @@
 
 ---
 
-## 🏗️ 架构
+## 🌐 Web V1 与核心架构
+
+Web V1 是单用户私有部署：Nginx 只暴露一个 Web 端口，FastAPI、SQLite、上传文件和向量索引不直接暴露公网。必须放在内网、Tailscale、Cloudflare Access 或已有身份网关之后。
+
+```text
+Learning action → LearningEvent → Evidence ledger → LearningState
+               → StudyPolicy → Intervention proposal → user approval
+```
+
+事件和证据是长期学习状态的事实来源；LLM/Agent 只负责研究、解释、规划等能力提案。详细边界见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 🏗️ 兼容执行层架构
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -92,9 +103,9 @@
 
 调度/门控/掌握度/FSRS 走确定性代码，LLM 只做内容生成与评估。不是所有环节都用 Agent——确定性代码更快更可靠，LLM 只在需要创造力的地方介入。
 
-### 多 Agent 架构
+### Capability Agent 架构
 
-LangGraph Supervisor 按意图路由到专职 Worker，每个 Worker 基于 BaseWorker 模板方法（超时降级 + 熔断 + 错误隔离）。并行扇出执行，聚合器统一收集结果。人类在环通过 interrupt/resume/approve 三步走。
+现有 LangGraph 作为高延迟能力的兼容执行层保留，Worker 被映射为 `resource_research`、`curriculum_proposal`、`assessment_interpretation` 等 Capability。它们接收受限快照，不拥有数据库写权限；用户确认后才允许执行提案。
 
 ---
 
@@ -113,10 +124,10 @@ LangGraph Supervisor 按意图路由到专职 Worker，每个 Worker 基于 Base
 git clone https://github.com/your-username/cortex.git
 cd cortex
 
-# 后端
+# 后端开发模式
 cd backend
 uv sync
-uv run uvicorn main:app --host 127.0.0.1 --port 8000
+uv run uvicorn main:app --host 127.0.0.1 --port 8087
 
 # 前端（新终端）
 cd frontend
@@ -124,7 +135,16 @@ npm install
 npm run dev
 ```
 
-浏览器打开 `http://localhost:5173`
+浏览器打开 `http://localhost:5175`。私有 Web 模式见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
+### 演示数据
+
+```powershell
+backend/.venv/Scripts/python.exe backend/scripts/seed_demo.py seed
+backend/.venv/Scripts/python.exe backend/scripts/seed_demo.py clear
+```
+
+清理命令只删除带 `[demo:cortex-v1]` 标识的数据，不会删除真实学习记录。
 
 ### 首次使用
 
@@ -139,7 +159,7 @@ npm run dev
 
 ```bash
 cd backend
-uv run pytest                    # 全量（156 测试）
+uv run pytest                    # 全量
 PYTHONIOENCODING=utf-8 uv run pytest -q  # Windows 静默模式
 ```
 
@@ -160,7 +180,7 @@ npm run build                    # 严格 TS 编译 + 生产构建
 | **前端** | React 19 · TypeScript · Vite 6 · recharts · React Flow |
 | **AI** | LLM（OpenAI 兼容 API，支持 DeepSeek/OpenAI/通义/Ollama）· FSRS 复习调度 · BKTUpdate 贝叶斯掌握度 · Feynman-Loop 证据校验 |
 | **学习算法** | 认知模式 MRI（跨概念聚类）· 学习飞轮闭环 · Reflexion 三阶段自我进化 · 迁移探针复测 |
-| **Agent** | LangGraph Supervisor · BaseWorker 模板方法 · interrupt/approve 人类在环 · SSE 流式 · checkpoint 断点续跑 |
+| **Agent** | Event-driven Blackboard · Capability proposal · deterministic policy · LangGraph compatibility adapter · SSE/checkpoint |
 | **前端 UI** | Markdown 渲染（react-markdown + GFM）· rAF 打字机 · 自动吸底 · 工具调用卡片 · 审批卡内嵌对话流 · token 圆环 |
 | **导出** | Obsidian 库（MOC + 双链 + 三区分离）· PDF（fpdf2）· CSV · zip 备份 |
 

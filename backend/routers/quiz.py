@@ -16,6 +16,7 @@ from schemas.quiz import QuizAttemptSubmit, QuizGenerate
 from services.adaptive import apply_adaptive
 from services.llm.client import LLMClient
 from services.llm.usage import record_usage
+from services.learning_loop import record_intervention_evidence, record_learning_event, record_quiz_evidence
 from services.quiz_generator import generate_questions
 from services.quiz_grader import grade
 
@@ -97,6 +98,31 @@ async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get
         question_id=question.id,
         exclude_attempt_id=attempt.id,
     )
+
+    event = await record_learning_event(
+        db,
+        event_type="quiz.completed",
+        source="quiz",
+        subject=question.topic,
+        payload={"attempt_id": attempt.id, "question_id": question.id, "score": result.score},
+    )
+    await record_quiz_evidence(
+        db,
+        event=event,
+        topic=question.topic,
+        score=result.score,
+        attempt_id=attempt.id,
+        question_id=question.id,
+    )
+    if adaptive:
+        await record_intervention_evidence(
+            db,
+            event=event,
+            subject=question.topic,
+            intervention="adaptive learning policy applied",
+            detail=adaptive if isinstance(adaptive, dict) else {},
+        )
+    await db.commit()
 
     # 答错 → 自动入 FSRS 复习队列（错题生成为复习卡片）
     if attempt.is_correct is False:

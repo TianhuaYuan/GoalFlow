@@ -16,7 +16,7 @@ export default function Revision() {
   const [error, setError] = useState('')
   const load = useCallback(async () => { setLoading(true); setError(''); try { setCards((await api.get<{ cards: RevCard[] }>('/revision/due')).cards) } catch (e) { setError((e as Error).message || '复习队列加载失败') } finally { setLoading(false) } }, [])
   useEffect(() => { load() }, [load])
-  const review = async (id: number, rating: number) => { setBusy(id); try { const result = await api.post<{ adaptive: { mastery_after: number } }>(`/revision/${id}/review`, { rating }); setMessage(`已记录。当前掌握度 ${Math.round(result.adaptive.mastery_after * 100)}%`); setRevealed(null); await load() } catch (e) { setError((e as Error).message) } finally { setBusy(null) } }
+  const review = async (id: number, rating: number) => { setBusy(id); try { const result = await api.post<{ card: RevCard; adaptive: { mastery_after: number } }>(`/revision/${id}/review`, { rating }); setMessage(`已记录。当前掌握度 ${Math.round(result.adaptive.mastery_after * 100)}%，下一次复习：${result.card.due_date ?? '稍后计算'}`); setRevealed(null); await load() } catch (e) { setError((e as Error).message) } finally { setBusy(null) } }
 
   return <div className="page product-page product-page--revision">
     <PageHeader eyebrow="SPACED REPETITION" title="复习队列" description="先凭记忆回答，再揭示答案。你的评分会决定下一次出现的时间。" meta={<span className="badge"><Clock3 size={12} /> {cards.length} 张到期</span>} />

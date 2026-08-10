@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CalendarPlus } from 'lucide-react'
 import { api } from '../api'
 import type {
   CalibrationRecommendation,
@@ -54,6 +55,18 @@ export default function Roadmap() {
   const [calibration, setCalibration] = useState<CalibrationResult | null>(null)
   const [calibrating, setCalibrating] = useState(false)
   const [applying, setApplying] = useState<string | null>(null)
+
+  const loadPlan = async (id: number) => {
+    setPlan(await api.get<Plan>(`/plans/${id}`))
+  }
+
+  const addTaskToToday = async (taskId: number) => {
+    setApplying(`task-${taskId}`)
+    try {
+      await api.put(`/tasks/${taskId}`, { status: 'todo', scheduled_date: new Date().toISOString().slice(0, 10) })
+      if (plan) await loadPlan(plan.id)
+    } catch (e) { setError((e as Error).message) } finally { setApplying(null) }
+  }
 
   const currentTarget = targets.find((t) => t.id === selectedTarget) ?? null
 
@@ -390,6 +403,7 @@ export default function Roadmap() {
                       <span className="task-item__type">{t.task_type}</span>
                       <span>{t.title}</span>
                       <span className="muted">{t.scheduled_date ?? ''}</span>
+                      {t.status !== 'done' && <button className="btn btn--ghost btn--sm" onClick={() => addTaskToToday(t.id)} disabled={applying === `task-${t.id}`} type="button"><CalendarPlus size={13} />加入今日</button>}
                     </li>
                   ))}
                 </ul>

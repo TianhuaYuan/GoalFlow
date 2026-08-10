@@ -12,6 +12,7 @@ from services.agent.workers.planner import PlannerWorker
 from services.agent.workers.researcher import ResearcherWorker
 from services.agent.workers.stats import StatsWorker
 from services.agent.workers.vault import VaultWorker
+from services.learning.capabilities import CAPABILITY_BY_ROLE
 
 WORKERS: dict[str, type[BaseWorker]] = {
     "pattern_miner": PatternMinerWorker,
@@ -22,6 +23,8 @@ WORKERS: dict[str, type[BaseWorker]] = {
     "vault": VaultWorker,
     "stats": StatsWorker,
 }
+
+CAPABILITIES = {role: CAPABILITY_BY_ROLE[role] for role in WORKERS}
 
 INTENT_PLAN: dict[str, dict] = {
     "plan_generate": {

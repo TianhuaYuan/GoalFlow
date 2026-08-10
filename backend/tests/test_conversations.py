@@ -56,6 +56,31 @@ async def test_chat_requires_provider(client):
     assert resp.json()["error_code"] == "provider_not_configured"
 
 
+async def test_conversation_title_and_attachment_crud(client):
+    conv_id = await _create_conv(client)
+
+    renamed = await client.patch(
+        f"/api/conversations/{conv_id}", json={"title": "Runtime 设计复盘"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["conversation"]["title"] == "Runtime 设计复盘"
+
+    uploaded = await client.post(
+        f"/api/conversations/{conv_id}/attachments",
+        files={"file": ("runtime.md", b"Event logs require idempotency keys for replay safety.", "text/markdown")},
+    )
+    assert uploaded.status_code == 201
+    attachment = uploaded.json()["attachment"]
+    assert attachment["name"] == "runtime.md"
+
+    attachments = await client.get(f"/api/conversations/{conv_id}/attachments")
+    assert [item["id"] for item in attachments.json()["attachments"]] == [attachment["id"]]
+
+    removed = await client.delete(f"/api/conversations/{conv_id}/attachments/{attachment['id']}")
+    assert removed.status_code == 200
+    assert (await client.get(f"/api/conversations/{conv_id}/attachments")).json()["attachments"] == []
+
+
 async def test_chat_sse_flow_and_usage(client, monkeypatch):
     from tests.fakes import FakeLLMClient
     import routers.conversations as conv_router

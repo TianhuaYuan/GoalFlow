@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Mic, Send, Sparkles, Target, XCircle } from 'lucide-react'
 import { api } from '../api'
+import { Link } from 'react-router-dom'
 import { useSpeechInput } from '../hooks/useSpeechInput'
 import { PageHeader } from '../components/layout/PageHeader'
 import { ErrorState, Section } from '../components/layout/ProductPrimitives'
@@ -27,6 +28,6 @@ export default function Feynman() {
       </Section>
       <aside className="feynman-guide"><div className="feynman-guide__title"><Sparkles size={16} />三步检查</div><ol><li><strong>先定义</strong><span>这个概念解决什么问题？</span></li><li><strong>再解释</strong><span>它是怎么工作的？</span></li><li><strong>举例子</strong><span>什么时候会用到它？</span></li></ol></aside>
     </div>
-    {result && <Section title="评估结果" eyebrow="EVIDENCE REVIEW" description="结果来自你的解释内容，分数只是入口，重点看具体缺口。"><div className="feynman-result"><div className={`feynman-score ${score >= 80 ? 'feynman-score--good' : 'feynman-score--warn'}`}><strong>{score}</strong><span>/ 100</span><small>理解得分</small></div><div className="feynman-result__summary"><h3>{result.feedback}</h3><p><Target size={14} />掌握度：{result.adaptive.skill_status} · {Math.round(result.adaptive.mastery_after * 100)}%</p></div></div><div className="evidence-list">{result.score_points.map((point, index) => <div className="evidence-item" key={`${point.point}-${index}`}>{point.score > 0 ? <CheckCircle2 size={17} /> : <XCircle size={17} />}<div><strong>{point.point}</strong>{point.quote && <p>“{point.quote}”</p>}</div></div>)}</div>{result.gap_types.length > 0 && <div className="feynman-gaps"><strong>待补缺口</strong>{result.gap_types.map((gap) => <span className="badge badge--warn" key={gap}>{gap}</span>)}</div>}</Section>}
+    {result && <Section title="评估结果" eyebrow="EVIDENCE REVIEW" description="结果来自你的解释内容，分数只是入口，重点看具体缺口。"><div className="feynman-result"><div className={`feynman-score ${score >= 80 ? 'feynman-score--good' : 'feynman-score--warn'}`}><strong>{score}</strong><span>/ 100</span><small>理解得分</small></div><div className="feynman-result__summary"><h3>{result.feedback}</h3><p><Target size={14} />掌握度：{result.adaptive.skill_status} · {Math.round(result.adaptive.mastery_after * 100)}%</p><div className="action-row"><Link className="btn btn--ghost btn--sm" to="/materials">补一份资料</Link><Link className="btn btn--ghost btn--sm" to="/quiz">用题目验证</Link></div></div></div><div className="evidence-list">{result.score_points.map((point, index) => <div className="evidence-item" key={`${point.point}-${index}`}>{point.score > 0 ? <CheckCircle2 size={17} /> : <XCircle size={17} />}<div><strong>{point.point}</strong>{point.quote && <p>“{point.quote}”</p>}</div></div>)}</div>{result.gap_types.length > 0 && <div className="feynman-gaps"><strong>待补缺口</strong>{result.gap_types.map((gap) => <span className="badge badge--warn" key={gap}>{gap}</span>)}</div>}</Section>}
   </div>
 }

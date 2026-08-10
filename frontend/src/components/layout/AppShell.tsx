@@ -13,7 +13,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('cortex-sidebar-open') !== 'false')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('cortex-right-panel') !== 'false')
+  const [rightOpen, setRightOpen] = useState(() => {
+    const saved = localStorage.getItem('cortex-right-panel')
+    if (saved !== null) return saved === 'true'
+    return window.matchMedia('(min-width: 901px)').matches
+  })
   const [usage, setUsage] = useState<UsageSummary | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const current = NAV.find((item) => item.to === location.pathname) ?? NAV.find((item) => item.to === '/')
@@ -41,6 +45,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMobileNavOpen(false)
+      setRightOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   return (
     <div className="ow-shell">
       <div className={`ow-desktop-sidebar${sidebarOpen ? '' : ' ow-desktop-sidebar--closed'}`}>
@@ -55,6 +69,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </>
       )}
+
+      {rightOpen && <button className="ow-workbench-backdrop" onClick={() => setRightOpen(false)} aria-label="Close learning workbench" type="button" />}
 
       <div className="ow-main">
         <header className="ow-topbar">

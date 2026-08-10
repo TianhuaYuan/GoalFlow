@@ -8,6 +8,7 @@ venv/
 .coverage
 htmlcov/
 backend/.env
+.env
 
 # Node / frontend
 node_modules/

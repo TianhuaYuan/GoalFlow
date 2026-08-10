@@ -1,0 +1,8 @@
+backend/.venv
+frontend/node_modules
+.runtime-data
+.runtime-logs
+**/__pycache__
+**/.pytest_cache
+.env
+.git

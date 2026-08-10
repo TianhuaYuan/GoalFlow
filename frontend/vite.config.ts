@@ -9,10 +9,10 @@ export default defineConfig({
   // 导致 vite build 在 emptyDir 阶段失败。vite 默认按内容哈希命名资源，旧文件不会被引用，故关闭无害。
   build: { emptyOutDir: false },
   server: {
-    port: 5173,
+    port: 5175,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: 'http://127.0.0.1:8087',
         changeOrigin: true,
       },
     },

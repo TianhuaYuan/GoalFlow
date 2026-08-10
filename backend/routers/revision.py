@@ -11,6 +11,7 @@ from models.fsrs import FsrsCard
 from schemas.revision import RevisionReview
 from services.adaptive import apply_adaptive
 from services.fsrs_service import card_to_dict, review_card, utc_now
+from services.learning_loop import record_learning_event
 
 router = APIRouter(prefix="/revision")
 
@@ -40,5 +41,13 @@ async def review(card_id: int, body: RevisionReview, db: AsyncSession = Depends(
     adaptive = await apply_adaptive(
         db, topic=card.topic, score=score, source="review"
     )
+    await record_learning_event(
+        db,
+        event_type="review.rated",
+        source="revision",
+        subject=card.topic,
+        payload={"card_id": card.id, "rating": body.rating, "score": score},
+    )
+    await db.commit()
 
     return {"card": card_to_dict(card), "adaptive": adaptive}

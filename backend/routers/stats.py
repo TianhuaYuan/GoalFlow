@@ -14,6 +14,7 @@ from models.incentive import FocusSession
 from models.quiz import QuizAttempt
 from models.skill import SkillTopic
 from models.target import LearningPlan, LearningTask
+from services.learning_loop import record_learning_event
 
 router = APIRouter(prefix="/stats")
 
@@ -92,5 +93,11 @@ async def record_focus(seconds: int, db: AsyncSession = Depends(get_db)):
         return {"ok": False, "message": "无效时长"}
     session = FocusSession(duration_seconds=seconds)
     db.add(session)
+    await record_learning_event(
+        db,
+        event_type="focus.recorded",
+        source="focus_timer",
+        payload={"duration_seconds": seconds},
+    )
     await db.commit()
     return {"ok": True, "recorded_seconds": seconds}

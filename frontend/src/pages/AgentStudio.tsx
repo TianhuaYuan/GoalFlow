@@ -284,7 +284,7 @@ export default function AgentStudio() {
 
   return (
     <div className="page product-page product-page--agent">
-      <PageHeader eyebrow="AGENT RUNTIME" title="Agent 工作室" description="运行可观测的学习工作流，实时查看 Worker、裁判和人工审批状态。" meta={
+      <PageHeader eyebrow="LEARNING LOOP" title="学习运行时" description="观察证据收集、状态更新、干预提案和人工确认；能力模块只是实现手段。" meta={
         <span className={`agent-status agent-status--${status}`}>
           {STATUS_LABEL[status] ?? status}
         </span>
@@ -344,7 +344,7 @@ export default function AgentStudio() {
 
         {/* 中栏：进度节点 + 事件日志 */}
         <div className="card agent-main">
-          <h3>执行进度</h3>
+          <h3>学习循环阶段</h3>
           <div className="agent-nodes">
             {nodes.map(({ node, label }) => (
               <div key={node} className={`agent-node agent-node--${nodeStates[node] ?? 'pending'}`}>
@@ -376,7 +376,7 @@ export default function AgentStudio() {
           </div>
 
           <div className="agent-worklog">
-            <h3 className="card__label">Worker 活动</h3>
+            <h3 className="card__label">Capability 活动</h3>
             <Worklog items={toolItems} />
             {toolItems.length === 0 && <div className="muted">暂无活动</div>}
           </div>

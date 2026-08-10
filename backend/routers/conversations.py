@@ -21,18 +21,19 @@ import uuid
 from datetime import datetime, timezone
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.error_types import classify_error
 from core.exceptions import AppError, NotFoundError
-from models.conversation import Conversation, Message
+from models.conversation import Conversation, ConversationAttachment, Message
+from models.material import Material
 from models.provider import LLMProvider
 from models.skill import SkillTopic
-from schemas.chat import ChatRequest, ConversationCreate
+from schemas.chat import ChatRequest, ConversationCreate, ConversationUpdate
 from services.conversation_compressor import (
     DEFAULT_CONTEXT_WINDOW,
     allocate_budget,
@@ -45,6 +46,7 @@ from services.llm.client import LLMClient, parse_model_provider
 from services.llm.usage import record_usage
 from services.profile import get_or_create_profile
 from services.rag.index import search
+from services.uploaded_materials import import_upload_as_material
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,56 @@ SYSTEM_PROMPT = (
 )
 
 _HISTORY_LIMIT = 30  # 组装上下文时携带的历史消息条数
+_DEFAULT_CONVERSATION_TITLE = "新对话"
+_ATTACHMENT_MAX_CHARS = 4000
+
+
+def _conversation_payload(conv: Conversation) -> dict:
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+    }
+
+
+def _attachment_payload(attachment: ConversationAttachment, material: Material, *, chars: int | None = None) -> dict:
+    return {
+        "id": attachment.id,
+        "material_id": material.id,
+        "name": attachment.display_name,
+        "chars": len(material.content) if chars is None else chars,
+        "created_at": attachment.created_at.isoformat() if attachment.created_at else None,
+    }
+
+
+def derive_conversation_title(content: str) -> str:
+    normalized = " ".join(content.split())
+    return normalized[:32].rstrip("，。；：,.!！?？") or _DEFAULT_CONVERSATION_TITLE
+
+
+async def _attachment_context(
+    db: AsyncSession,
+    conversation_id: int,
+    attachment_ids: list[int],
+) -> str:
+    if not attachment_ids:
+        return ""
+    result = await db.execute(
+        select(ConversationAttachment, Material)
+        .join(Material, Material.id == ConversationAttachment.material_id)
+        .where(
+            ConversationAttachment.conversation_id == conversation_id,
+            ConversationAttachment.id.in_(attachment_ids),
+        )
+    )
+    rows = result.all()
+    if len(rows) != len(set(attachment_ids)):
+        raise NotFoundError("Attachment not found in this conversation")
+    return "\n\n".join(
+        f"[Attached file: {attachment.display_name}]\n{material.content[:_ATTACHMENT_MAX_CHARS]}"
+        for attachment, material in rows
+    )
 
 # 错误分类 → 面向用户的中文提示（Cline 分层错误设计）
 _ERROR_HINT = {
@@ -283,7 +335,90 @@ async def delete_conversation(conversation_id: int, db: AsyncSession = Depends(g
     conv = await db.get(Conversation, conversation_id)
     if conv is None:
         raise NotFoundError("会话不存在")
+    await db.execute(
+        delete(ConversationAttachment).where(ConversationAttachment.conversation_id == conversation_id)
+    )
     await db.delete(conv)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.patch("/{conversation_id}")
+async def update_conversation(
+    conversation_id: int,
+    body: ConversationUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await db.get(Conversation, conversation_id)
+    if conv is None:
+        raise NotFoundError("Conversation not found")
+    title = " ".join(body.title.split())
+    if not title:
+        raise AppError("Conversation title cannot be empty", error_code="invalid_title")
+    conv.title = title
+    await db.commit()
+    await db.refresh(conv)
+    return {"conversation": _conversation_payload(conv)}
+
+
+@router.get("/{conversation_id}/attachments")
+async def list_attachments(conversation_id: int, db: AsyncSession = Depends(get_db)):
+    conv = await db.get(Conversation, conversation_id)
+    if conv is None:
+        raise NotFoundError("Conversation not found")
+    result = await db.execute(
+        select(ConversationAttachment, Material)
+        .join(Material, Material.id == ConversationAttachment.material_id)
+        .where(ConversationAttachment.conversation_id == conversation_id)
+        .order_by(ConversationAttachment.id)
+    )
+    return {"attachments": [_attachment_payload(attachment, material) for attachment, material in result.all()]}
+
+
+@router.post("/{conversation_id}/attachments", status_code=201)
+async def upload_attachment(
+    conversation_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await db.get(Conversation, conversation_id)
+    if conv is None:
+        raise NotFoundError("Conversation not found")
+
+    uploaded = await import_upload_as_material(file, topic="conversation", db=db)
+    existing = (
+        await db.execute(
+            select(ConversationAttachment).where(
+                ConversationAttachment.conversation_id == conversation_id,
+                ConversationAttachment.material_id == uploaded.material.id,
+            )
+        )
+    ).scalars().first()
+    if existing is None:
+        existing = ConversationAttachment(
+            conversation_id=conversation_id,
+            material_id=uploaded.material.id,
+            display_name=file.filename or uploaded.material.title,
+        )
+        db.add(existing)
+        await db.commit()
+        await db.refresh(existing)
+    return {
+        "attachment": _attachment_payload(existing, uploaded.material, chars=uploaded.chars),
+        "deduplicated": uploaded.deduplicated,
+    }
+
+
+@router.delete("/{conversation_id}/attachments/{attachment_id}")
+async def delete_attachment(
+    conversation_id: int,
+    attachment_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    attachment = await db.get(ConversationAttachment, attachment_id)
+    if attachment is None or attachment.conversation_id != conversation_id:
+        raise NotFoundError("Attachment not found")
+    await db.delete(attachment)
     await db.commit()
     return {"ok": True}
 
@@ -296,6 +431,14 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
         raise NotFoundError("会话不存在")
 
     # 模型引用解析：支持 "model@providerId" 复合 key，缺省回退激活 provider
+    attachment_context = await _attachment_context(db, conversation_id, body.attachment_ids)
+    previous_user_messages = await db.scalar(
+        select(func.count(Message.id)).where(
+            Message.conversation_id == conversation_id,
+            Message.role == "user",
+        )
+    )
+
     provider, model_name = await _resolve_provider(db, body.model)
 
     # 提前创建 LLM 客户端（上下文压缩也用它）
@@ -314,6 +457,9 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
     await db.commit()
     await db.refresh(user_msg)
     user_message_id = user_msg.id
+    if previous_user_messages == 0 and conv.title == _DEFAULT_CONVERSATION_TITLE:
+        conv.title = derive_conversation_title(body.content)
+        await db.commit()
 
     # 2. 组装上下文：system + 历史（不含刚插入的用户消息之前的全部）+ 本次
     hist_result = await db.execute(
@@ -326,6 +472,8 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
     # 去掉刚插入的 user 消息，避免重复
     history = [m for m in history if m.id != user_message_id]
     system_prompt = await _build_system_prompt(db, body.content, history)
+    if attachment_context:
+        system_prompt += f"\n\n--- Current conversation attachments ---\n{attachment_context}"
     hist_dicts = [{"role": m.role, "content": m.content} for m in history]
 
     # 上下文压缩（AnythingLLM/Cline 参考）：历史超限 → 早期摘要化，只保留最近

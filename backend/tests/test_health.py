@@ -11,6 +11,7 @@ async def test_health_ok(client):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["app"] == "Cortex"
+    assert body["environment"] in {"desktop", "test", "web_private"}
 
 
 async def test_data_dirs_created(client, app_data_dir):

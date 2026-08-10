@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,16 +22,17 @@ def _default_data_dir() -> Path:
 
 class Settings(BaseSettings):
     app_name: str = "Cortex"
-    app_env: str = "dev"  # dev / test / prod
+    app_env: Literal["desktop", "web_private", "test"] = "desktop"
     host: str = "127.0.0.1"
-    port: int = 8000
+    port: int = 8087
     log_level: str = "INFO"
 
     # 本地数据根目录（由 CORTEX_DATA_DIR 环境变量覆盖，测试隔离用）
     data_dir: Path = _default_data_dir()
+    max_upload_bytes: int = 10 * 1024 * 1024
 
-    # 前端 CORS 来源（逗号分隔，本地桌面壳固定 5173）
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # 前端 CORS 来源（逗号分隔；本地 Web 开发端口为 5175）
+    cors_origins: str = "http://localhost:5175,http://127.0.0.1:5175,http://localhost:8080,http://127.0.0.1:8080"
 
     # ── BYOK 默认兜底 provider（M1 起可存入 providers 表，此处仅保证无配置也能启动） ──
     llm_base_url: str = "https://api.deepseek.com/v1"
@@ -65,6 +67,9 @@ class Settings(BaseSettings):
 
     def ensure_dirs(self) -> None:
         """按计划的数据目录规范创建本地数据分类目录。"""
+        if self.app_env == "web_private" and not os.environ.get("CORTEX_DATA_DIR"):
+            raise RuntimeError("CORTEX_DATA_DIR is required when CORTEX_APP_ENV=web_private")
+
         subs = (
             "config",
             "data",

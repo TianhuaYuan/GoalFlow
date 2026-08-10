@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from services.agent.contracts import AgentMessage
+from services.learning.capabilities import CAPABILITY_BY_ROLE
 
 
 class RoleSession(BaseModel):
@@ -17,6 +18,10 @@ class RoleSession(BaseModel):
 
     def can_execute(self, action_name: str) -> bool:
         return action_name in self.allowed_actions
+
+    @property
+    def capability_name(self) -> str:
+        return CAPABILITY_BY_ROLE.get(self.name, self.name)
 
     def remember(
         self,

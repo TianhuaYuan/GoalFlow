@@ -19,6 +19,7 @@ from services.fsrs_service import utc_now
 from services.gated_schedule import gated_next_due, is_near_verbatim
 from services.llm.client import LLMClient
 from services.llm.usage import record_usage
+from services.learning_loop import record_learning_event
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,15 @@ async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
     except Exception as e:  # noqa: BLE001
         logger.warning("费曼防回音调度失败: %s", e)
 
+    await db.commit()
+
+    await record_learning_event(
+        db,
+        event_type="feynman.evaluated",
+        source="feynman",
+        subject=body.topic,
+        payload={"score": feynman.score, "gap_types": flagged},
+    )
     await db.commit()
 
     return {

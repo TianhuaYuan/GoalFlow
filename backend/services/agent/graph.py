@@ -25,6 +25,7 @@ from services.agent.quality import (
     evaluate_report_consistency,
     evaluate_research_quality,
 )
+from services.learning.capabilities import sanitize_worker_context
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def _make_worker_node(worker):
     """
 
     async def _node(state: dict) -> dict:
-        context = dict(state.get("context") or {})
+        context = sanitize_worker_context(state.get("intent", ""), state.get("context") or {})
         context.setdefault("_run_id", state.get("run_id"))
         context.setdefault("_intent", state.get("intent"))
         context.setdefault("_upstream_results", state.get("worker_results") or [])

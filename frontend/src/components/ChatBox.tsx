@@ -4,7 +4,7 @@ import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useSmoothText } from '../hooks/useSmoothText'
 import { MarkdownText } from './MarkdownText'
 import { useSpeechInput } from '../hooks/useSpeechInput'
-import { MessageSquare, X, Mic, Square, Send } from 'lucide-react'
+import { Check, MessageSquare, Mic, Paperclip, Pencil, Send, Square, Trash2, X } from 'lucide-react'
 
 interface Conv {
   id: number
@@ -15,6 +15,13 @@ interface Msg {
   id: number
   role: string
   content: string
+}
+interface Attachment {
+  id: number
+  material_id: number
+  name: string
+  chars: number
+  created_at: string | null
 }
 
 /* ---------- 推理态（<think>...</think>）解析：设计自 NextChat streamWithThink ---------- */
@@ -146,6 +153,13 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
   const [draftBody, setDraftBody] = useState('')
   const [draftThinking, setDraftThinking] = useState('')
   const [loading, setLoading] = useState(false)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [editingConv, setEditingConv] = useState<Conv | null>(null)
+  const [titleDraft, setTitleDraft] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<Conv | null>(null)
+  const [actionError, setActionError] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
   // 停止生成：AbortController 单例。多请求注册表抽象参考 NextChat ChatControllerPool
   // （app/client/controller.ts，key=sessionId,messageId：add/stop/stopAll/hasPending）；
   // 当前单会话单流（streaming 互斥，一次只跑一个连接），abortRef 单例已足够，保留现状。
@@ -204,14 +218,24 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
     }
   }
 
+  const loadAttachments = async (id: number) => {
+    try {
+      const result = await api.get<{ attachments: Attachment[] }>(`/conversations/${id}/attachments`)
+      setAttachments(result.attachments)
+    } catch {
+      setAttachments([])
+    }
+  }
+
   const selectConv = async (id: number) => {
     setConvId(id)
     setLoading(true)
     try {
       const r = await api.get<{ messages: Msg[] }>(`/conversations/${id}`)
       setMessages(r.messages)
+      await loadAttachments(id)
     } catch {
-      /* noop */
+      setAttachments([])
     } finally {
       setLoading(false)
     }
@@ -226,6 +250,66 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
       await loadConvs(r.conversation.id)
     } catch {
       /* noop */
+    }
+  }
+
+  const renameConversation = async () => {
+    if (!editingConv || !titleDraft.trim()) return
+    try {
+      setActionError('')
+      const result = await api.patch<{ conversation: Conv }>(`/conversations/${editingConv.id}`, { title: titleDraft.trim() })
+      setConvs((current) => current.map((item) => item.id === result.conversation.id ? { ...item, ...result.conversation } : item))
+      setEditingConv(null)
+      setTitleDraft('')
+    } catch {
+      setActionError('重命名失败，请重试。')
+    }
+  }
+
+  const deleteConversation = async () => {
+    if (!deleteTarget || streaming) return
+    const deletedId = deleteTarget.id
+    try {
+      setActionError('')
+      await api.del(`/conversations/${deletedId}`)
+      const remaining = convs.filter((item) => item.id !== deletedId)
+      setConvs(remaining)
+      setDeleteTarget(null)
+      if (convId === deletedId) {
+        if (remaining[0]) await selectConv(remaining[0].id)
+        else await newConv()
+      }
+    } catch {
+      setActionError('删除失败，会话仍然保留。')
+    }
+  }
+
+  const uploadAttachment = async (file: File) => {
+    if (!convId || uploading || streaming) return
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    if (!extension || !['pdf', 'txt', 'md'].includes(extension)) { setActionError('仅支持 PDF、TXT 和 Markdown 文件。'); return }
+    setUploading(true)
+    try {
+      setActionError('')
+      const form = new FormData()
+      form.append('file', file)
+      const result = await api.upload<{ attachment: Attachment }>(`/conversations/${convId}/attachments`, form)
+      setAttachments((current) => current.some((item) => item.id === result.attachment.id) ? current : [...current, result.attachment])
+    } catch {
+      setActionError('附件上传失败，请检查文件大小和格式后重试。')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const removeAttachment = async (attachment: Attachment) => {
+    if (!convId || uploading || streaming) return
+    try {
+      setActionError('')
+      await api.del(`/conversations/${convId}/attachments/${attachment.id}`)
+      setAttachments((current) => current.filter((item) => item.id !== attachment.id))
+    } catch {
+      setActionError('附件移除失败，请重试。')
     }
   }
 
@@ -281,7 +365,7 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
       // 统一走 consumeSSE（从 ChatBox 抽出）：event 类型回退 data.type，行为逐字等价
       await consumeSSE(`/conversations/${convId}/chat`, {
         method: 'POST',
-        body: { content: text },
+        body: { content: text, attachment_ids: attachments.map((attachment) => attachment.id) },
         signal: controller.signal,
         onEvent: (_type, data) => handleEvent(data),
       })
@@ -324,7 +408,11 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
       <div className="chat-panel__convs">
         <span className="chat-panel__convs-label">对话</span>
         {convs.slice(0, 8).map((c) => (
-          <button key={c.id} className={`chip ${c.id === convId ? 'chip--active' : ''}`} onClick={() => selectConv(c.id)}>{c.title}</button>
+          <div className={`chat-conversation${c.id === convId ? ' chat-conversation--active' : ''}`} key={c.id}>
+            <button className="chip" onClick={() => selectConv(c.id)} type="button">{c.title}</button>
+            <button className="chat-conversation__action" onClick={() => { setEditingConv(c); setTitleDraft(c.title) }} aria-label={`重命名${c.title}`} title="重命名" type="button"><Pencil size={12} /></button>
+            <button className="chat-conversation__action chat-conversation__action--danger" onClick={() => setDeleteTarget(c)} aria-label={`删除${c.title}`} title="删除" type="button"><Trash2 size={12} /></button>
+          </div>
         ))}
       </div>
 
@@ -348,7 +436,17 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
         )}
       </div>
 
+      {attachments.length > 0 && <div className="chat-attachments" aria-label="当前会话附件">
+        {attachments.map((attachment) => <span className="chat-attachment" key={attachment.id}>
+          <Paperclip size={12} /><span title={attachment.name}>{attachment.name}</span>
+          <button onClick={() => removeAttachment(attachment)} aria-label={`移除附件${attachment.name}`} disabled={uploading || streaming} type="button"><X size={12} /></button>
+        </span>)}
+      </div>}
+      {actionError && <div className="chat-action-error" role="alert">{actionError}</div>}
+
       <div className="chat-panel__input">
+        <input ref={fileRef} hidden type="file" accept=".pdf,.txt,.md" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadAttachment(file); event.target.value = '' }} />
+        <button className="chat-input__tool" onClick={() => fileRef.current?.click()} disabled={uploading || streaming || !convId} aria-label="上传 PDF、TXT 或 Markdown 附件" title="上传附件" type="button"><Paperclip size={16} /></button>
         <button className={`chat-input__tool${speech.listening ? ' chat-input__tool--recording' : ''}`} onClick={() => (speech.listening ? speech.stop() : speech.start())} disabled={!speech.supported || streaming || !convId} title={!speech.supported ? '当前浏览器不支持语音输入' : '语音输入'} type="button">
           {speech.listening ? <Square size={16} /> : <Mic size={16} />}
         </button>
@@ -356,6 +454,20 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
         {streaming ? <button className="chat-send chat-send--stop" onClick={stopGenerate} type="button"><Square size={15} /></button> : <button className="chat-send" onClick={send} disabled={!input.trim() || !convId} type="button"><Send size={15} /></button>}
       </div>
       <div className="chat-panel__foot">Cortex 可能会出错，请核对重要信息</div>
+      {editingConv && <div className="chat-dialog-backdrop" role="presentation">
+        <section className="chat-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-rename-title">
+          <h2 id="chat-rename-title">重命名对话</h2>
+          <input className="input" value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && renameConversation()} autoFocus />
+          <div className="chat-dialog__actions"><button className="btn btn--ghost" onClick={() => setEditingConv(null)} type="button">取消</button><button className="btn" onClick={renameConversation} disabled={!titleDraft.trim()} type="button"><Check size={14} />保存</button></div>
+        </section>
+      </div>}
+      {deleteTarget && <div className="chat-dialog-backdrop" role="presentation">
+        <section className="chat-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-delete-title">
+          <h2 id="chat-delete-title">删除对话？</h2>
+          <p>“{deleteTarget.title}”及其消息记录将被永久删除，不能恢复。</p>
+          <div className="chat-dialog__actions"><button className="btn btn--ghost" onClick={() => setDeleteTarget(null)} type="button">取消</button><button className="btn btn--danger" onClick={deleteConversation} disabled={streaming} type="button"><Trash2 size={14} />删除</button></div>
+        </section>
+      </div>}
     </div>
   )
 

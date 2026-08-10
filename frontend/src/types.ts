@@ -127,6 +127,28 @@ export interface AgentRun {
   updated_at: string | null
 }
 
+export interface LearningEvent {
+  id: number
+  event_id: string
+  event_type: string
+  aggregate_type: string
+  aggregate_id: string
+  subject: string
+  payload: Record<string, unknown>
+  caused_by: string
+  created_at: string | null
+}
+
+export interface InterventionProposal {
+  id: number
+  event_id: string
+  kind: string
+  rationale: string
+  status: 'draft' | 'approved' | 'rejected' | 'executed'
+  requires_user_confirmation: boolean
+  created_at: string | null
+}
+
 export interface AgentRunMetrics {
   event_count: number
   latency_ms: number

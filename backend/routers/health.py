@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from core.database import engine
+from core.config import settings
 
 router = APIRouter()
 
@@ -14,4 +15,4 @@ router = APIRouter()
 async def health():
     async with engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
-    return {"status": "ok", "app": "Cortex"}
+    return {"status": "ok", "app": "Cortex", "environment": settings.app_env}

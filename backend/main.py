@@ -18,7 +18,7 @@ from core.config import settings
 from core.database import Base, engine
 from core.exceptions import register_exception_handlers
 from core.migrations import ensure_schema
-from routers import agent, blindspots, conversations, export, feynman, health, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
+from routers import agent, blindspots, conversations, export, feynman, health, learning, learning_loop, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
 
 # 导入全部模型，保证 Base.metadata 完整（create_all 建表）
 import models  # noqa: F401
@@ -91,6 +91,8 @@ app.include_router(notes.router, prefix="/api", tags=["notes"])
 app.include_router(stats.router, prefix="/api", tags=["stats"])
 app.include_router(usage.router, prefix="/api", tags=["usage"])
 app.include_router(agent.router, prefix="/api", tags=["agent"])
+app.include_router(learning_loop.router, prefix="/api", tags=["learning-loop"])
+app.include_router(learning.router, prefix="/api", tags=["learning"])
 
 # 生产/打包模式：FastAPI 同时 serve 前端静态资源（须在 API 路由之后挂载）
 for _cand in (

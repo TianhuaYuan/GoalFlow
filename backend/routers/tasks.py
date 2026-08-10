@@ -12,6 +12,7 @@ from core.database import get_db
 from core.exceptions import NotFoundError
 from models.target import LearningTask
 from schemas.task import TaskUpdate
+from services.learning_loop import record_learning_event
 
 router = APIRouter(prefix="/tasks")
 
@@ -59,7 +60,17 @@ async def update_task(task_id: int, body: TaskUpdate, db: AsyncSession = Depends
     if task is None:
         raise NotFoundError("任务不存在")
     task.status = body.status
+    if body.scheduled_date is not None:
+        task.scheduled_date = body.scheduled_date
     task.completed_at = datetime.now() if body.status == "done" else None
+    if body.status == "done":
+        await record_learning_event(
+            db,
+            event_type="task.completed",
+            source="tasks",
+            subject=task.title,
+            payload={"task_id": task.id, "task_type": task.task_type, "importance": task.importance},
+        )
     await db.commit()
     await db.refresh(task)
     return task.to_dict()

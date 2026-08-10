@@ -8,12 +8,25 @@ export function RightPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const [usage, setUsage] = useState<UsageSummary | null>(null)
   const [todayTasks, setTodayTasks] = useState<Task[]>([])
   const [targets, setTargets] = useState<{ id: number; title: string; avg_mastery: number }[]>([])
+  const [interventions, setInterventions] = useState<{ id: number; kind: string; rationale: string; status: string }[]>([])
+  const [actionError, setActionError] = useState('')
 
   useEffect(() => {
     api.get<UsageSummary>('/usage/summary').then(setUsage).catch(() => {})
     api.get<{ tasks: Task[] }>('/tasks/today').then((r) => setTodayTasks(r.tasks)).catch(() => {})
     api.get<{ targets: { id: number; title: string; avg_mastery: number }[] }>('/targets').then((r) => setTargets(r.targets)).catch(() => {})
+    api.get<{ interventions: { id: number; kind: string; rationale: string; status: string }[] }>('/learning/interventions').then((r) => setInterventions(r.interventions)).catch(() => {})
   }, [])
+
+  const approve = async (id: number, approved: boolean) => {
+    setActionError('')
+    try {
+      await api.post(`/learning/interventions/${id}/approve`, { approved })
+      setInterventions((current) => current.map((item) => item.id === id ? { ...item, status: approved ? 'approved' : 'rejected' } : item))
+    } catch {
+      setActionError('干预操作没有成功，请稍后重试。')
+    }
+  }
 
   const overdueCount = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10)
@@ -30,6 +43,7 @@ export function RightPanel({ open, onClose }: { open: boolean; onClose: () => vo
       </div>
 
       <div className="ow-workbench__body">
+        {actionError && <div className="chat-action-error" role="alert">{actionError}</div>}
         <section className="ow-inspect-card">
           <div className="ow-inspect-card__head"><span><ListIcon /> 今日任务</span><Link to="/tasks">查看全部</Link></div>
           <div className="ow-inspect-card__metric">{todayTasks.length}<small>项任务</small></div>
@@ -66,6 +80,10 @@ export function RightPanel({ open, onClose }: { open: boolean; onClose: () => vo
             <div className="ow-inspect-card__foot"><span>预算使用</span><strong>{usage.budget_used_percent}%</strong></div>
           </section>
         )}
+        {interventions.filter((item) => item.status === 'draft').length > 0 && <section className="ow-inspect-card">
+          <div className="ow-inspect-card__head"><span>学习干预提案</span><span className="badge">需确认</span></div>
+          {interventions.filter((item) => item.status === 'draft').slice(0, 2).map((item) => <div className="ow-intervention" key={item.id}><strong>{item.kind}</strong><p>{item.rationale}</p><div className="action-row"><button className="btn btn--sm" onClick={() => approve(item.id, true)} type="button">批准</button><button className="btn btn--sm btn--ghost" onClick={() => approve(item.id, false)} type="button">拒绝</button></div></div>)}
+        </section>}
       </div>
     </aside>
   )
