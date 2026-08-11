@@ -347,6 +347,10 @@ async def grade(
     llm_client: LLMClient | None = None,
 ) -> GradeResult:
     """判卷：LLM 证据化评分，失败降级到规则。"""
+    # Choice grading is deterministic; avoid remote LLM latency and token cost.
+    # Free-form answers continue through evidence-based LLM grading below.
+    if question.options:
+        return _code_grade(question, user_answer)
     if llm_client is not None:
         prompt = _GRADER_PROMPT.format(answer=question.answer, user_answer=user_answer)
         try:

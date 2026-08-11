@@ -121,7 +121,7 @@ export default function AgentStudio() {
     }
   }
 
-  const handleEvent = (type: string, payload: AgentSSEPayload) => {
+  const handleEvent = (type: string, payload: AgentSSEPayload, streamRunId?: number) => {
     const seq = payload.event_seq
     if (typeof seq === 'number') {
       if (seq <= lastEventSeqRef.current) return
@@ -166,18 +166,30 @@ export default function AgentStudio() {
         const message = String(payload.message ?? '')
         const pct = typeof payload.pct === 'number' ? payload.pct : null
         const finished = pct !== null && pct >= 100
-        setToolItems((items) => [
-          ...items,
-          {
-            id: payload.event_id ?? `${role}-${payload.event_seq ?? Date.now()}`,
-            name: role,
-            parentId: payload.parent_event_id,
-            startedAt: Date.now(),
-            message,
-            pct,
-            status: finished ? ('complete' as const) : ('running' as const),
-          },
-        ])
+        setToolItems((items) => {
+          const existingIndex = items.findIndex(
+            (item) => item.name === role && item.parentId === payload.parent_event_id,
+          )
+          if (existingIndex < 0) {
+            return [
+              ...items,
+              {
+                id: payload.event_id ?? `${role}-${payload.event_seq ?? Date.now()}`,
+                name: role,
+                parentId: payload.parent_event_id,
+                startedAt: Date.now(),
+                message,
+                pct,
+                status: finished ? ('complete' as const) : ('running' as const),
+              },
+            ]
+          }
+          return items.map((item, index) =>
+            index === existingIndex
+              ? { ...item, message, pct, status: finished ? ('complete' as const) : ('running' as const) }
+              : item,
+          )
+        })
         break
       }
       case 'token':
@@ -185,6 +197,16 @@ export default function AgentStudio() {
         break
       case 'interrupt':
         setApproval(payload)
+        setStatus('awaiting_approval')
+        setError('')
+        setToolItems((items) =>
+          items.map((item) =>
+            item.name === 'plan_gate' && item.status === 'running'
+              ? { ...item, status: 'incomplete' as const, message: '等待人工审批' }
+              : item,
+          ),
+        )
+        if (streamRunId != null) void refreshRun(streamRunId)
         break
       case 'complete':
         break
@@ -204,7 +226,7 @@ export default function AgentStudio() {
     try {
       await consumeSSE(`/agent/stream/${runId}?after=${lastEventSeqRef.current}`, {
         signal: controller.signal,
-        onEvent: (type, data) => handleEvent(type, data as AgentSSEPayload),
+        onEvent: (type, data) => handleEvent(type, data as AgentSSEPayload, runId),
       })
     } catch (err) {
       if ((err as Error).name === 'AbortError') return
@@ -266,14 +288,34 @@ export default function AgentStudio() {
   }
 
   useEffect(() => {
-    loadHistory()
+    const bootstrap = async () => {
+      try {
+        const response = await api.get<{ runs: AgentRun[] }>('/agent/runs')
+        setHistory(response.runs)
+        const activeRun = response.runs.find((item) => item.status === 'running' || item.status === 'awaiting_approval')
+        if (!activeRun) return
+
+        // 页面刷新后恢复最新未结束 run，从 event log 重放，确保审批卡片和活动链路不丢。
+        setRun(activeRun)
+        setStatus(activeRun.status)
+        setNodeStates({})
+        setToolItems([])
+        setTokens('')
+        setApproval(null)
+        lastEventSeqRef.current = 0
+        await openStream(activeRun.id)
+      } catch {
+        /* 后端未启动时保留空状态，由用户手动启动 */
+      }
+    }
+    void bootstrap()
     return () => abortRef.current?.abort()
   }, [])
 
   // 计时器防冻结：20s 无事件 → 提示连接异常（keepalive 每 ~15s 一次）
   useEffect(() => {
     const t = setInterval(() => {
-      if (running && Date.now() - lastEventRef.current > 20000) {
+      if (status === 'running' && Date.now() - lastEventRef.current > 20000) {
         setError('流式连接 20s 无事件，可能已中断')
       }
     }, 5000)

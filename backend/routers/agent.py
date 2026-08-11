@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.database import get_db
+from core.database import AsyncSessionLocal, get_db
 from core.exceptions import AppError, NotFoundError
 from models.agent import AgentEvent, AgentRun
 from schemas.agent import AgentRunRequest, ApproveRequest, ResumeRequest
@@ -74,7 +74,7 @@ async def create_run(body: AgentRunRequest, request: Request, db: AsyncSession =
 
 
 @router.get("/stream/{run_id}")
-async def stream_run(run_id: int, after: int = 0, db: AsyncSession = Depends(get_db)):
+async def stream_run(run_id: int, after: int = 0):
     """SSE 流式：DB 增量回放（after=<event_id>）+ tail 轮询 + keepalive。
 
     事件：node_start/node_end/worker_progress/token/interrupt/run_status/complete/error
@@ -84,20 +84,34 @@ async def stream_run(run_id: int, after: int = 0, db: AsyncSession = Depends(get
         last_status: str | None = None
         last_sent = time.time()
 
-        run = await db.get(AgentRun, run_id)
+        async def read_run() -> AgentRun | None:
+            async with AsyncSessionLocal() as stream_db:
+                run = await stream_db.get(AgentRun, run_id)
+                if run is not None:
+                    await stream_db.refresh(run)
+                return run
+
+        async def read_events(after_id: int) -> list[AgentEvent]:
+            async with AsyncSessionLocal() as stream_db:
+                result = await stream_db.execute(
+                    select(AgentEvent)
+                    .where(AgentEvent.run_id == run_id, AgentEvent.id > after_id)
+                    .order_by(AgentEvent.id)
+                )
+                return list(result.scalars())
+
+        run = await read_run()
         if run is None:
             yield _sse_event("error", {"detail": "run 不存在"})
             return
+        # SQLite 下 SSE 会持续保持连接；若读事务不及时结束，会阻塞后台
+        # runner 更新 lease/status，最终表现为 database is locked。
         yield _sse_event("run_status", {"run_id": run.id, "status": run.status, "thread_id": run.thread_id})
         last_status = run.status
 
         # 先回放存量事件（含重连补发：node_start/node_end/worker_progress/token/interrupt）
-        result = await db.execute(
-            select(AgentEvent)
-            .where(AgentEvent.run_id == run_id, AgentEvent.id > last_id)
-            .order_by(AgentEvent.id)
-        )
-        for event in result.scalars():
+        events = await read_events(last_id)
+        for event in events:
             yield _sse_event(event.event_type, {**event.payload, "event_seq": event.id})
             last_id = event.id
             last_sent = time.time()
@@ -108,17 +122,13 @@ async def stream_run(run_id: int, after: int = 0, db: AsyncSession = Depends(get
             return
 
         while True:
-            result = await db.execute(
-                select(AgentEvent)
-                .where(AgentEvent.run_id == run_id, AgentEvent.id > last_id)
-                .order_by(AgentEvent.id)
-            )
-            for event in result.scalars():
+            events = await read_events(last_id)
+            for event in events:
                 yield _sse_event(event.event_type, {**event.payload, "event_seq": event.id})
                 last_id = event.id
                 last_sent = time.time()
 
-            run = await db.get(AgentRun, run_id)
+            run = await read_run()
             status = run.status if run is not None else "unknown"
             if status != last_status:
                 yield _sse_event(
