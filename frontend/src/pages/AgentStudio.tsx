@@ -284,7 +284,7 @@ export default function AgentStudio() {
 
   return (
     <div className="page product-page product-page--agent">
-      <PageHeader eyebrow="LEARNING LOOP" title="学习运行时" description="观察证据收集、状态更新、干预提案和人工确认；能力模块只是实现手段。" meta={
+      <PageHeader eyebrow="AUTOMATION RUNS" title="自动化运行" description="观察一次计划、诊断或导出任务的过程；可以暂停、恢复、审批，并从事件记录定位问题。" meta={
         <span className={`agent-status agent-status--${status}`}>
           {STATUS_LABEL[status] ?? status}
         </span>

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.exceptions import AppError, NotFoundError
+from core.url_policy import validate_provider_url
 from models.provider import PROVIDER_PRESETS, LLMProvider
 from schemas.llm import ProviderCreate, ProviderUpdate, TestResult
 from services.llm.client import LLMClient
@@ -63,6 +64,7 @@ async def create_provider(body: ProviderCreate, db: AsyncSession = Depends(get_d
         if preset is None:
             raise AppError(f"未知 provider_type={body.provider_type}，请提供 base_url")
         base_url = preset["base_url"]
+    base_url = validate_provider_url(base_url)
 
     # 激活单选：新激活者成为唯一 active
     if body.is_active:
@@ -92,6 +94,8 @@ async def update_provider(provider_id: int, body: ProviderUpdate, db: AsyncSessi
         await _deactivate_others(db, keep_id=provider_id)
 
     updates = body.model_dump(exclude_unset=True)
+    if "base_url" in updates and updates["base_url"]:
+        updates["base_url"] = validate_provider_url(updates["base_url"])
     for key, value in updates.items():
         if key == "is_active":
             continue

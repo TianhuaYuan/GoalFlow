@@ -8,9 +8,10 @@ from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class Profile(Base):
+class Profile(WorkspaceScopedMixin, Base):
     __tablename__ = "profile"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

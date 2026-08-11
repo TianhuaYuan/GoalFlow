@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   FileQuestion,
+  MessageCircleQuestion,
   Lightbulb,
   ListTodo,
   MessageSquare,
@@ -31,10 +32,11 @@ export const NAV_GROUPS: NavGroup[] = [
     label: '工作区',
     items: [
       { to: '/', label: '聊天', icon: MessageSquare, end: true },
-      { to: '/agent', label: 'Agent Studio', icon: Sparkles },
+      { to: '/agent', label: '运行记录', icon: Sparkles },
       { to: '/dashboard', label: '学习概览', icon: BarChart3 },
       { to: '/roadmap', label: '学习路线', icon: Route },
       { to: '/tasks', label: '今日任务', icon: ListTodo },
+      { to: '/interview', label: '模拟面试', icon: MessageCircleQuestion },
     ],
   },
   {

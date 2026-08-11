@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,7 +57,7 @@ async def get_onboarding(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/complete")
-async def complete_onboarding(body: OnboardingComplete, db: AsyncSession = Depends(get_db)):
+async def complete_onboarding(body: OnboardingComplete, request: Request, db: AsyncSession = Depends(get_db)):
     """提交引导：写入画像 → 激活 provider（可选）→ 创建首个目标 → 后台触发 plan_generate。
 
     计划生成复用多 Agent 编排：run 创建流程精简自 routers/agent.py create_run
@@ -133,6 +133,7 @@ async def complete_onboarding(body: OnboardingComplete, db: AsyncSession = Depen
                     "plan_generate",
                     {"target_id": plan_target_id, "topic": ""},
                     llm_client,
+                    getattr(getattr(request.state, "actor", None), "workspace_id", 1),
                 )
                 run_id = run.id
                 plan_queued = True

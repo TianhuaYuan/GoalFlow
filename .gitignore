@@ -15,6 +15,8 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+*.tsbuildinfo
+.runtime-logs/
 
 # Cortex 本地数据（应通过 CORTEX_DATA_DIR 覆盖到 AppData；此处兜底防止误入库）
 data/

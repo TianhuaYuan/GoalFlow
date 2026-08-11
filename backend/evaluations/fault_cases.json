@@ -1,0 +1,9 @@
+[
+  {"id":"timeout","expected":"recoverable"},
+  {"id":"invalid-json","expected":"degraded"},
+  {"id":"duplicate-delivery","expected":"one-side-effect"},
+  {"id":"worker-restart","expected":"recoverable"},
+  {"id":"sse-reconnect","expected":"cursor-replay"},
+  {"id":"proposal-reject","expected":"no-task"},
+  {"id":"db-busy","expected":"retryable"}
+]

@@ -8,9 +8,10 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class Conversation(Base):
+class Conversation(WorkspaceScopedMixin, Base):
     __tablename__ = "conversations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -21,7 +22,7 @@ class Conversation(Base):
     )
 
 
-class Message(Base):
+class Message(WorkspaceScopedMixin, Base):
     __tablename__ = "messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -31,7 +32,7 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class ConversationAttachment(Base):
+class ConversationAttachment(WorkspaceScopedMixin, Base):
     __tablename__ = "conversation_attachments"
 
     id: Mapped[int] = mapped_column(primary_key=True)

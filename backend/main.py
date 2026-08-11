@@ -18,7 +18,8 @@ from core.config import settings
 from core.database import Base, engine
 from core.exceptions import register_exception_handlers
 from core.migrations import ensure_schema
-from routers import agent, blindspots, conversations, export, feynman, health, learning, learning_loop, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
+from routers import agent, assessment, auth, blindspots, conversations, export, feynman, health, interview, jobs, learning, learning_loop, llm, mastery, materials, notes, onboarding, plans, policies, profile, quiz, reports, revision, skills, stats, targets, tasks, usage
+from core.middleware import ActorMiddleware, SecurityHeadersMiddleware
 
 # 导入全部模型，保证 Base.metadata 完整（create_all 建表）
 import models  # noqa: F401
@@ -36,13 +37,21 @@ async def lifespan(app: FastAPI):
     # 建表只负责新表；字段演进由版本化 migration runner 负责。
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        schema_version = await ensure_schema(conn)
+        schema_version = await ensure_schema(conn) if settings.database_url.startswith("sqlite") else 0
+    if settings.app_env == "desktop":
+        from core.bootstrap import ensure_local_owner
+
+        await ensure_local_owner()
     logger.info("database schema version=%s", schema_version)
     from services.agent.runner import recover_stale_runs
+    from services.capability.runtime import recover_stale_jobs
 
     recovered = await recover_stale_runs()
     if recovered:
         logger.warning("marked %s stale AgentRun records recoverable", recovered)
+    recovered_jobs = await recover_stale_jobs()
+    if recovered_jobs:
+        logger.warning("marked %s stale capability jobs recoverable", recovered_jobs)
     logger.info("Cortex 启动：data_dir=%s", settings.data_dir)
     yield
     from services.agent.checkpointer import close_checkpointer
@@ -66,10 +75,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(ActorMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 register_exception_handlers(app)
 
 app.include_router(health.router, prefix="/api", tags=["health"])
+app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(assessment.router, prefix="/api", tags=["assessment"])
+app.include_router(interview.router, prefix="/api", tags=["interview"])
+app.include_router(jobs.router, prefix="/api", tags=["jobs"])
 app.include_router(llm.router, prefix="/api", tags=["llm"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
 app.include_router(onboarding.router, prefix="/api", tags=["onboarding"])

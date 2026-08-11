@@ -256,8 +256,11 @@ async def _run_graph(
     llm_client,
     resume_value=None,
     owner_id: str | None = None,
+    workspace_id: int = 1,
 ) -> None:
     """后台任务主体：build graph（含 checkpoint）→ astream → 判终态 → 更新 run 状态。"""
+    from core.actor import current_workspace_id, set_workspace
+    workspace_token = set_workspace(workspace_id)
     try:
         owner_id = owner_id or f"runner-{uuid4().hex[:16]}"
         if not await _claim_run(run_id, owner_id):
@@ -301,26 +304,28 @@ async def _run_graph(
         logger.error("run %s failed: %s", run_id, exc, exc_info=True)
         await _write_event(run_id, "error", {"detail": str(exc)})
         await _update_run_status(run_id, "failed")
+    finally:
+        current_workspace_id.reset(workspace_token)
 
 
-def start_run(run_id: int, thread_id: str, intent: str, context: dict, llm_client) -> asyncio.Task:
+def start_run(run_id: int, thread_id: str, intent: str, context: dict, llm_client, workspace_id: int = 1) -> asyncio.Task:
     """启动后台任务（需在运行中的事件循环内调用，FastAPI async 端点 OK）。"""
     owner_id = f"runner-{uuid4().hex[:16]}"
     task = asyncio.create_task(
-        _run_graph(run_id, thread_id, intent, context, llm_client, owner_id=owner_id)
+        _run_graph(run_id, thread_id, intent, context, llm_client, owner_id=owner_id, workspace_id=workspace_id)
     )
     ACTIVE_RUNS[run_id] = task
     return task
 
 
-def resume_run(run_id: int, thread_id: str, intent: str, value, llm_client) -> asyncio.Task:
+def resume_run(run_id: int, thread_id: str, intent: str, value, llm_client, workspace_id: int = 1) -> asyncio.Task:
     """续跑被 interrupt 暂停的 run（Command(resume=value)）。"""
     prev = ACTIVE_RUNS.get(run_id)
     if prev is not None and not prev.done():
         prev.cancel()
     owner_id = f"runner-{uuid4().hex[:16]}"
     task = asyncio.create_task(
-        _run_graph(run_id, thread_id, intent, {}, llm_client, resume_value=value, owner_id=owner_id)
+        _run_graph(run_id, thread_id, intent, {}, llm_client, resume_value=value, owner_id=owner_id, workspace_id=workspace_id)
     )
     ACTIVE_RUNS[run_id] = task
     return task

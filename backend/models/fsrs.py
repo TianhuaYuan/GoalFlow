@@ -8,9 +8,10 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Te
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class FsrsCard(Base):
+class FsrsCard(WorkspaceScopedMixin, Base):
     __tablename__ = "fsrs_cards"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -30,7 +31,7 @@ class FsrsCard(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class RevisionQueue(Base):
+class RevisionQueue(WorkspaceScopedMixin, Base):
     __tablename__ = "revision_queue"
 
     id: Mapped[int] = mapped_column(primary_key=True)

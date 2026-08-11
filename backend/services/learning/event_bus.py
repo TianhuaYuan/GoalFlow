@@ -16,13 +16,27 @@ Subscriber = Callable[[AsyncSession, LearningEvent], Awaitable[None]]
 logger = logging.getLogger(__name__)
 
 ALLOWED_EVENT_TYPES = {
+    "assessment.started",
+    "chat.message",
+    "assessment.answer_submitted",
     "quiz.completed",
+    "interview.started",
+    "interview.turn_submitted",
+    "interview.completed",
     "review.rated",
     "feynman.evaluated",
     "material.imported",
     "task.completed",
+    "task.started",
+    "task.skipped",
+    "task.postponed",
+    "task.undone",
+    "task.action",
     "focus.recorded",
     "intervention.confirmed",
+    "intervention.rejected",
+    "intervention.deferred",
+    "capability.completed",
 }
 
 
@@ -39,6 +53,13 @@ class EventBus:
                 await subscriber(db, event)
             except Exception:  # noqa: BLE001
                 logger.exception("learning event subscriber failed: %s", event.event_type)
+        if event.subject:
+            try:
+                from services.learning.projector import project_subject
+
+                await project_subject(db, workspace_id=event.workspace_id, subject=event.subject, event=event)
+            except Exception:  # noqa: BLE001
+                logger.exception("learning state projection failed: %s", event.event_type)
 
 
 async def _default_evidence(db: AsyncSession, event: LearningEvent) -> None:
@@ -72,16 +93,28 @@ async def create_and_publish(
     aggregate_id: str = "",
     payload: dict | None = None,
     caused_by: str = "user",
+    workspace_id: int = 1,
+    idempotency_key: str | None = None,
+    correlation_id: str | None = None,
+    causation_id: str | None = None,
 ) -> LearningEvent:
     if event_type not in ALLOWED_EVENT_TYPES:
         raise ValueError(f"Unsupported learning event type: {event_type}")
+    if idempotency_key:
+        existing = await db.scalar(select(LearningEvent).where(LearningEvent.idempotency_key == idempotency_key).limit(1))
+        if existing is not None:
+            return existing
     event = LearningEvent(
+        workspace_id=workspace_id,
         event_type=event_type,
         source=source,
         subject=subject,
         aggregate_type=aggregate_type,
         aggregate_id=aggregate_id,
         caused_by=caused_by,
+        idempotency_key=idempotency_key,
+        correlation_id=correlation_id,
+        causation_id=causation_id,
         payload=payload or {},
         payload_json=json.dumps(payload or {}, ensure_ascii=False),
     )

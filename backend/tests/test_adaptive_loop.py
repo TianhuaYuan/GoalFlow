@@ -10,7 +10,8 @@ async def test_quiz_generate_fallback_template(client):
     questions = resp.json()["questions"]
     assert len(questions) == 2
     assert all(q["topic"] == "FastAPI" for q in questions)
-    assert all(q["answer"] for q in questions)  # 答案/解析入库
+    # 答案已入库，但生成接口不向客户端泄露标准答案；提交后才返回解析。
+    assert all("answer" not in q for q in questions)
 
 
 async def test_adaptive_loop_wrong_answer(client):

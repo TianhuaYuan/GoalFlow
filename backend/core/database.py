@@ -7,10 +7,13 @@
 from __future__ import annotations
 
 from sqlalchemy import event, text
+from sqlalchemy.orm import with_loader_criteria
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from core.config import settings
+from core.actor import current_workspace_id
+from core.workspace import WorkspaceScopedMixin
 
 engine = create_async_engine(
     settings.database_url,
@@ -33,6 +36,29 @@ AsyncSessionLocal = async_sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
 )
+
+
+@event.listens_for(AsyncSession.sync_session_class, "do_orm_execute")
+def _scope_workspace_queries(execute_state):
+    if not execute_state.is_select:
+        return
+    workspace_id = current_workspace_id.get()
+    execute_state.statement = execute_state.statement.options(
+        with_loader_criteria(
+            WorkspaceScopedMixin,
+            lambda cls: cls.workspace_id == workspace_id,
+            include_aliases=True,
+            track_closure_variables=False,
+        )
+    )
+
+
+@event.listens_for(AsyncSession.sync_session_class, "before_flush")
+def _scope_workspace_writes(session, _flush_context, _instances):
+    workspace_id = current_workspace_id.get()
+    for instance in session.new:
+        if isinstance(instance, WorkspaceScopedMixin) and not getattr(instance, "workspace_id", None):
+            instance.workspace_id = workspace_id
 
 
 class Base(DeclarativeBase):

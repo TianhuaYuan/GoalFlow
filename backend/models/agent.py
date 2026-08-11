@@ -9,9 +9,10 @@ from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, Unique
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class AgentRun(Base):
+class AgentRun(WorkspaceScopedMixin, Base):
     __tablename__ = "agent_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -29,7 +30,7 @@ class AgentRun(Base):
     )
 
 
-class AgentEvent(Base):
+class AgentEvent(WorkspaceScopedMixin, Base):
     __tablename__ = "agent_events"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -50,7 +51,7 @@ class AgentEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class AgentActionExecution(Base):
+class AgentActionExecution(WorkspaceScopedMixin, Base):
     __tablename__ = "agent_action_executions"
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_agent_action_idempotency_key"),)
 

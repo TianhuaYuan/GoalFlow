@@ -1,33 +1,11 @@
-# Cortex 私有 Web 部署
+# Deployment modes
 
-此部署方式只支持单用户私有访问。必须放在内网、Tailscale、Cloudflare Access 或已有身份网关之后；当前应用本身没有登录、多租户隔离或公网防护能力。
+## Desktop
 
-## 启动
+Use `CORTEX_APP_ENV=desktop`. Data is stored under `CORTEX_DATA_DIR` (or the platform default), the service binds to loopback by default, and the local owner is bootstrapped automatically.
 
-```powershell
-Copy-Item .env.example .env
-docker compose up --build -d
-Invoke-WebRequest http://127.0.0.1:8080/api/health
-```
+## Private web
 
-浏览器访问 `http://127.0.0.1:8080`。
+Use `docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build`. Set a real `CORTEX_AUTH_SECRET`, a non-default database password, and a TLS reverse proxy. The first user is created once through `/login`; subsequent requests require a workspace-bound access token.
 
-## 数据与备份
-
-SQLite、上传文件、知识库和导出文件都保存在 `cortex_data` Docker volume。停止服务时使用：
-
-```powershell
-docker compose down
-```
-
-不要使用 `docker compose down -v`，它会永久删除数据卷。升级前先备份：
-
-```powershell
-docker run --rm -v cortex_data:/data -v ${PWD}:/backup alpine tar czf /backup/cortex-data-backup.tgz -C /data .
-```
-
-## 停止
-
-```powershell
-docker compose down
-```
+The runtime does not trust the frontend for workspace selection. Workspace identity comes from the verified token and is applied to ORM reads and writes.

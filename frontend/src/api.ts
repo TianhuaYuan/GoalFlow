@@ -1,13 +1,30 @@
 const BASE = '/api'
+export interface RequestOptions extends RequestInit { timeoutMs?: number; idempotencyKey?: string }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+function errorMessage(payload: unknown, status: number): string {
+  if (payload && typeof payload === 'object') {
+    const body = payload as { message?: unknown; detail?: unknown }
+    const value = body.message ?? body.detail
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) return value.map((item) => typeof item === 'string' ? item : (item as { msg?: string })?.msg ?? '请求参数无效').join('；')
+  }
+  return `请求失败 (${status})`
+}
+
+async function request<T>(path: string, options?: RequestOptions): Promise<T> {
+  const token = localStorage.getItem('cortex-access-token')
+  const controller = options?.signal ? undefined : new AbortController()
+  const timeout = options?.timeoutMs ? window.setTimeout(() => controller?.abort(), options.timeoutMs) : undefined
+  const { timeoutMs: _timeoutMs, idempotencyKey, ...fetchOptions } = options ?? {}
   const resp = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    headers: { 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(fetchOptions.headers ?? {}) },
+    signal: controller?.signal ?? fetchOptions.signal,
+    ...fetchOptions,
   })
+  if (timeout) window.clearTimeout(timeout)
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}))
-    throw new Error((body as { message?: string }).message || `请求失败 (${resp.status})`)
+    throw new Error(errorMessage(body, resp.status))
   }
   return resp.json()
 }
@@ -16,15 +33,15 @@ async function upload<T>(path: string, body: FormData): Promise<T> {
   const resp = await fetch(`${BASE}${path}`, { method: 'POST', body })
   if (!resp.ok) {
     const payload = await resp.json().catch(() => ({}))
-    throw new Error((payload as { message?: string }).message || `请求失败 (${resp.status})`)
+    throw new Error(errorMessage(payload, resp.status))
   }
   return resp.json()
 }
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>(path, { ...options, method: 'POST', body: JSON.stringify(body ?? {}) }),
   put: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
   patch: <T>(path: string, body?: unknown) =>
@@ -32,6 +49,9 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
   upload: <T>(path: string, body: FormData) => upload<T>(path, body),
 }
+
+export function saveAccessToken(token: string) { localStorage.setItem('cortex-access-token', token) }
+export function clearAccessToken() { localStorage.removeItem('cortex-access-token') }
 
 /* ---------- SSE 流式消费（从 ChatBox 抽出，AgentStudio 复用） ---------- */
 
@@ -69,15 +89,16 @@ function parseSSEBlock(block: string): { type: string | null; data: unknown } {
  * - 对话流：纯 `data: {json}\n\n`（type 回退 data.type）
  */
 export async function consumeSSE(path: string, opts: ConsumeSSEOptions): Promise<void> {
+  const token = localStorage.getItem('cortex-access-token')
   const resp = await fetch(`${BASE}${path}`, {
     method: opts.method ?? 'GET',
-    headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     signal: opts.signal,
   })
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}))
-    throw new Error((body as { message?: string }).message || `请求失败 (${resp.status})`)
+    throw new Error(errorMessage(body, resp.status))
   }
   if (!resp.body) return
   const reader = resp.body.getReader()

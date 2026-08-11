@@ -26,14 +26,14 @@ export default function Tasks() {
   const toggle = async (task: Task) => {
     const next = task.status === 'done' ? 'todo' : 'done'
     setTasks((current) => current.map((item) => item.id === task.id ? { ...item, status: next } : item))
-    try { await api.put<Task>(`/tasks/${task.id}`, { status: next }); setNotice(next === 'done' ? '任务已完成，学习事件已记录。' : '') } catch (e) { setError((e as Error).message); load() }
+    try { await api.post<{ task: Task }>(`/tasks/${task.id}/actions`, { action: next === 'done' ? 'complete' : 'undo' }); setNotice(next === 'done' ? '任务已完成，学习事件已记录。' : '任务已恢复。') } catch (e) { setError((e as Error).message); load() }
   }
 
   const postpone = async (task: Task) => {
     const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
     try {
-      const updated = await api.put<Task>(`/tasks/${task.id}`, { status: task.status, scheduled_date: tomorrow })
-      setTasks((current) => current.map((item) => item.id === task.id ? updated : item))
+      const response = await api.post<{ task: Task }>(`/tasks/${task.id}/actions`, { action: 'postpone', scheduled_date: tomorrow })
+      setTasks((current) => current.map((item) => item.id === task.id ? response.task : item))
       setNotice(`“${task.title}”已延期到明天。`)
     } catch (e) { setError((e as Error).message) }
   }

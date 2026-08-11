@@ -30,6 +30,30 @@ capabilities such as plan generation. It is no longer the product's source of
 truth. `learning_events` records facts and `learning_evidence` records the
 evidence that can justify a state update or an intervention.
 
+## Final product modules
+
+The product runtime is split into five application modules:
+
+- `LearningRuntime`: records evidence, projects learning state and proposes interventions.
+- `AssessmentRuntime`: owns question presentation, answer submission and grading evidence.
+- `InterviewRuntime`: chooses follow-up questions from job requirements and learner evidence.
+- `CapabilityRuntime`: persists jobs, retries, leases, invocations and resumable job events.
+- `ContentRuntime`: owns material upload, parsing, indexing, deletion and reconciliation.
+
+Existing workers remain adapters behind `CapabilityRuntime`. They cannot receive
+SQLAlchemy sessions or write domain tables. The runtime accepts only structured
+`CapabilityResult`; state changes happen in a domain transaction.
+
+## Deployment modes
+
+- `desktop`: SQLite/WAL, local files, local vector index, automatic Local Owner,
+  loopback-only access.
+- `web_private`: authenticated User/Workspace/Membership scope, PostgreSQL
+  recommended, owner-invite onboarding and private network or Access gateway.
+
+Both modes share the same repository scope and event contracts. A private web
+deployment is not made safe by an environment label alone.
+
 ## Current contracts
 
 - `quiz.attempted` is emitted after a graded attempt and produces quiz-score

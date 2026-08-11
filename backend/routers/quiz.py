@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,8 @@ from services.adaptive import apply_adaptive
 from services.llm.client import LLMClient
 from services.llm.usage import record_usage
 from services.learning_loop import record_intervention_evidence, record_learning_event, record_quiz_evidence
+from services.learning.projector import project_subject
+from services.learning.runtime import propose_for_event
 from services.quiz_generator import generate_questions
 from services.quiz_grader import grade
 
@@ -63,15 +65,22 @@ async def generate(body: QuizGenerate, db: AsyncSession = Depends(get_db)):
         except Exception:  # noqa: BLE001
             pass
 
-    return {"questions": [q.to_dict(include_answer=True) for q in questions]}
+    return {"questions": [q.to_dict(include_answer=False) for q in questions]}
 
 
 @router.post("/attempts")
-async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get_db)):
+async def submit_attempt(body: QuizAttemptSubmit, request: Request, db: AsyncSession = Depends(get_db)):
     """提交答案 → 判卷 → 记录 attempt → 自适应回灌（掌握度/弱项/加密）。"""
     question = await db.get(QuizQuestion, body.question_id)
     if question is None:
         raise NotFoundError("题目不存在")
+    actor = getattr(request.state, "actor", None)
+    workspace_id = actor.workspace_id if actor else 1
+    idempotency_key = request.headers.get("Idempotency-Key")
+    if idempotency_key:
+        existing = await db.scalar(select(QuizAttempt).where(QuizAttempt.idempotency_key == idempotency_key).limit(1))
+        if existing is not None:
+            return {"attempt_id": existing.id, "score": existing.score, "is_correct": existing.is_correct, "evaluated_by": existing.evaluated_by, "feedback": existing.judge_feedback, "score_points": [], "evidence_failures": [], "correct_answer": question.answer, "adaptive": None, "proposal_id": None}
 
     llm_client = await _get_llm_client(db)
     result = await grade(question, body.user_answer, llm_client)
@@ -84,6 +93,7 @@ async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get
         is_correct=result.score >= 0.8,
         evaluated_by=result.evaluated_by,
         judge_feedback=result.feedback,
+        idempotency_key=idempotency_key,
     )
     db.add(attempt)
     await db.commit()
@@ -105,6 +115,8 @@ async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get
         source="quiz",
         subject=question.topic,
         payload={"attempt_id": attempt.id, "question_id": question.id, "score": result.score},
+        workspace_id=workspace_id,
+        idempotency_key=request.headers.get("Idempotency-Key"),
     )
     await record_quiz_evidence(
         db,
@@ -122,6 +134,10 @@ async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get
             intervention="adaptive learning policy applied",
             detail=adaptive if isinstance(adaptive, dict) else {},
         )
+    await db.commit()
+
+    await project_subject(db, workspace_id=workspace_id, subject=question.topic, event=event)
+    proposal = await propose_for_event(db, event, workspace_id=workspace_id)
     await db.commit()
 
     # 答错 → 自动入 FSRS 复习队列（错题生成为复习卡片）
@@ -148,6 +164,7 @@ async def submit_attempt(body: QuizAttemptSubmit, db: AsyncSession = Depends(get
         "evidence_failures": result.evidence_failures,
         "correct_answer": question.answer,
         "adaptive": adaptive,
+        "proposal_id": proposal.id if proposal else None,
     }
 
 

@@ -8,9 +8,10 @@ from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class LearningTarget(Base):
+class LearningTarget(WorkspaceScopedMixin, Base):
     __tablename__ = "targets"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -40,7 +41,7 @@ class LearningTarget(Base):
         }
 
 
-class LearningPlan(Base):
+class LearningPlan(WorkspaceScopedMixin, Base):
     __tablename__ = "learning_plans"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -54,7 +55,7 @@ class LearningPlan(Base):
     )
 
 
-class PlanStage(Base):
+class PlanStage(WorkspaceScopedMixin, Base):
     __tablename__ = "plan_stages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -67,7 +68,7 @@ class PlanStage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class LearningTask(Base):
+class LearningTask(WorkspaceScopedMixin, Base):
     __tablename__ = "learning_tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -80,6 +81,8 @@ class LearningTask(Base):
     status: Mapped[str] = mapped_column(String(16), default="todo")  # todo/doing/done/skipped
     depends_on: Mapped[str | None] = mapped_column(String(256), nullable=True)  # 逗号分隔 task id
     importance: Mapped[int] = mapped_column(Integer, default=0)  # M4 自适应加密
+    source_proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

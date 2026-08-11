@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     # 本地数据根目录（由 CORTEX_DATA_DIR 环境变量覆盖，测试隔离用）
     data_dir: Path = _default_data_dir()
+    database_url_override: str | None = None
     max_upload_bytes: int = 10 * 1024 * 1024
 
     # 前端 CORS 来源（逗号分隔；本地 Web 开发端口为 5175）
@@ -39,6 +40,10 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-v4-flash"
     llm_api_key: str = ""
     llm_timeout_seconds: float = 60.0
+
+    auth_secret: str = "change-me-in-production"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30
 
     # ── token 预算预警 ──
     token_budget: int = 50000  # 用量达 80% 即预警
@@ -53,6 +58,8 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         """SQLite 数据库 URL，文件位于 {data_dir}/data/app.db。"""
+        if self.database_url_override:
+            return self.database_url_override
         db_path = self.data_dir / "data" / "app.db"
         return f"sqlite+aiosqlite:///{db_path.as_posix()}"
 
@@ -69,6 +76,8 @@ class Settings(BaseSettings):
         """按计划的数据目录规范创建本地数据分类目录。"""
         if self.app_env == "web_private" and not os.environ.get("CORTEX_DATA_DIR"):
             raise RuntimeError("CORTEX_DATA_DIR is required when CORTEX_APP_ENV=web_private")
+        if self.app_env == "web_private" and self.auth_secret == "change-me-in-production":
+            raise RuntimeError("CORTEX_AUTH_SECRET must be changed when CORTEX_APP_ENV=web_private")
 
         subs = (
             "config",

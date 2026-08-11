@@ -11,9 +11,10 @@ from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class TransferAttempt(Base):
+class TransferAttempt(WorkspaceScopedMixin, Base):
     __tablename__ = "transfer_attempts"
 
     id: Mapped[int] = mapped_column(primary_key=True)

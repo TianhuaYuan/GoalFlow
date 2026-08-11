@@ -22,9 +22,11 @@ async def record_learning_event(
     source: str,
     subject: str = "",
     payload: dict | None = None,
+    workspace_id: int = 1,
+    idempotency_key: str | None = None,
 ) -> LearningEvent:
     normalized_type = "quiz.completed" if event_type == "quiz.attempted" else event_type
-    return await create_and_publish(
+    event = await create_and_publish(
         db,
         event_type=normalized_type,
         source=source,
@@ -32,7 +34,13 @@ async def record_learning_event(
         payload=payload,
         aggregate_type="learning",
         aggregate_id=str((payload or {}).get("attempt_id", "")),
+        workspace_id=workspace_id,
+        idempotency_key=idempotency_key,
     )
+    from services.learning.runtime import propose_for_event
+
+    await propose_for_event(db, event, workspace_id=workspace_id)
+    return event
 
 
 async def record_quiz_evidence(

@@ -12,6 +12,7 @@ from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 # provider_type 预设（Cherry Studio/NextChat 同款思路：预设地址，用户只填 key/模型）
 PROVIDER_PRESETS: dict[str, dict] = {
@@ -22,7 +23,7 @@ PROVIDER_PRESETS: dict[str, dict] = {
 }
 
 
-class LLMProvider(Base):
+class LLMProvider(WorkspaceScopedMixin, Base):
     __tablename__ = "providers"
 
     id: Mapped[int] = mapped_column(primary_key=True)

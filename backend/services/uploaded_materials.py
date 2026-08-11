@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-import time
+from uuid import uuid4
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +27,8 @@ class UploadedMaterial:
 def _extract_content(raw: bytes, filename: str) -> str:
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
+        if not raw.startswith(b"%PDF"):
+            raise AppError("File content does not match PDF", status_code=400, error_code="mime_mismatch")
         try:
             from pypdf import PdfReader
 
@@ -35,6 +37,8 @@ def _extract_content(raw: bytes, filename: str) -> str:
         except Exception as exc:  # noqa: BLE001
             raise AppError(f"PDF parse failed: {exc}", status_code=400, error_code="pdf_parse_failed")
     if suffix in (".txt", ".md"):
+        if b"\x00" in raw:
+            raise AppError("Text file contains binary content", status_code=400, error_code="mime_mismatch")
         return raw.decode("utf-8", errors="replace")
     raise AppError(f"Unsupported file type: {suffix or 'none'}", status_code=400, error_code="unsupported_type")
 
@@ -56,7 +60,7 @@ async def import_upload_as_material(
 
     uploads = settings.data_dir / "uploads"
     uploads.mkdir(parents=True, exist_ok=True)
-    safe_filename = f"{int(time.time())}-{Path(filename).name}"
+    safe_filename = f"{uuid4().hex}{Path(filename).suffix.lower()}"
     (uploads / safe_filename).write_bytes(raw)
 
     content_hash = hashlib.sha256(content.strip().encode()).hexdigest()

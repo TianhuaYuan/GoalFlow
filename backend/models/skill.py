@@ -8,9 +8,10 @@ from sqlalchemy import DateTime, Float, ForeignKey, Integer, JSON, String, Text,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class SkillTopic(Base):
+class SkillTopic(WorkspaceScopedMixin, Base):
     __tablename__ = "skill_topics"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -39,7 +40,7 @@ class SkillTopic(Base):
         }
 
 
-class SkillGraphEdge(Base):
+class SkillGraphEdge(WorkspaceScopedMixin, Base):
     """能力图谱边：source → target（relation=prerequisite/related 等）。"""
 
     __tablename__ = "skill_graph_edges"
@@ -50,7 +51,7 @@ class SkillGraphEdge(Base):
     relation: Mapped[str] = mapped_column(String(32), default="prerequisite")
 
 
-class MasteryScore(Base):
+class MasteryScore(WorkspaceScopedMixin, Base):
     """掌握度快照：维度分 + 判定（判卷/费曼评估后写入）。"""
 
     __tablename__ = "mastery_scores"

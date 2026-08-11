@@ -7,14 +7,14 @@ import type { Task, UsageSummary } from '../../types'
 export function RightPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null)
   const [todayTasks, setTodayTasks] = useState<Task[]>([])
-  const [targets, setTargets] = useState<{ id: number; title: string; avg_mastery: number }[]>([])
+  const [targets, setTargets] = useState<{ id: number; title: string; avg_mastery?: number | null }[]>([])
   const [interventions, setInterventions] = useState<{ id: number; kind: string; rationale: string; status: string }[]>([])
   const [actionError, setActionError] = useState('')
 
   useEffect(() => {
     api.get<UsageSummary>('/usage/summary').then(setUsage).catch(() => {})
     api.get<{ tasks: Task[] }>('/tasks/today').then((r) => setTodayTasks(r.tasks)).catch(() => {})
-    api.get<{ targets: { id: number; title: string; avg_mastery: number }[] }>('/targets').then((r) => setTargets(r.targets)).catch(() => {})
+    api.get<{ targets: { id: number; title: string; avg_mastery?: number | null }[] }>('/targets').then((r) => setTargets(r.targets)).catch(() => {})
     api.get<{ interventions: { id: number; kind: string; rationale: string; status: string }[] }>('/learning/interventions').then((r) => setInterventions(r.interventions)).catch(() => {})
   }, [])
 
@@ -65,8 +65,8 @@ export function RightPanel({ open, onClose }: { open: boolean; onClose: () => vo
           <div className="ow-target-list">
             {targets.map((target) => (
               <div className="ow-target-mini" key={target.id}>
-                <div><span>{target.title}</span><small>{Math.round(target.avg_mastery)}%</small></div>
-                <div className="ow-progress"><i style={{ width: `${Math.min(100, Math.max(0, target.avg_mastery))}%` }} /></div>
+                <div><span>{target.title}</span><small>{typeof target.avg_mastery === 'number' ? `${Math.round(target.avg_mastery)}%` : '未测量'}</small></div>
+                <div className="ow-progress"><i style={{ width: `${Math.min(100, Math.max(0, target.avg_mastery ?? 0))}%` }} /></div>
               </div>
             ))}
           </div>

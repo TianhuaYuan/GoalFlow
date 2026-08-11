@@ -8,9 +8,10 @@ from sqlalchemy import Boolean, DateTime, Integer, String, Text, event, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base, engine
+from core.workspace import WorkspaceScopedMixin
 
 
-class Material(Base):
+class Material(WorkspaceScopedMixin, Base):
     __tablename__ = "materials"
 
     id: Mapped[int] = mapped_column(primary_key=True)

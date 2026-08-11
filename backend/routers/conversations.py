@@ -44,6 +44,7 @@ from services.conversation_compressor import (
 )
 from services.llm.client import LLMClient, parse_model_provider
 from services.llm.usage import record_usage
+from services.learning_loop import record_learning_event
 from services.profile import get_or_create_profile
 from services.rag.index import search
 from services.uploaded_materials import import_upload_as_material
@@ -457,6 +458,15 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
     await db.commit()
     await db.refresh(user_msg)
     user_message_id = user_msg.id
+    await record_learning_event(
+        db,
+        event_type="chat.message",
+        source="conversation",
+        subject=conv.title,
+        payload={"conversation_id": conversation_id, "message_id": user_message_id},
+        idempotency_key=f"chat:message:{user_message_id}",
+    )
+    await db.commit()
     if previous_user_messages == 0 and conv.title == _DEFAULT_CONVERSATION_TITLE:
         conv.title = derive_conversation_title(body.content)
         await db.commit()

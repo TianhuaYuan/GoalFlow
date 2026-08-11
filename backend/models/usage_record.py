@@ -12,9 +12,10 @@ from sqlalchemy import DateTime, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class UsageRecord(Base):
+class UsageRecord(WorkspaceScopedMixin, Base):
     __tablename__ = "usage_records"
     __table_args__ = (UniqueConstraint("request_id", name="uq_usage_records_request_id"),)
 

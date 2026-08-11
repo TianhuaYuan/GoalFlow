@@ -392,7 +392,7 @@
 
 .progress__fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--primary), var(--success));
+  background: var(--primary);
   border-radius: 999px;
   transition: width 0.3s;
 }
@@ -571,7 +571,7 @@
   height: 52px;
   border-radius: 50%;
   border: none;
-  background: linear-gradient(135deg, var(--primary), #7c5cf0);
+  background: var(--primary);
   color: #fff;
   font-size: 22px;
   cursor: pointer;
@@ -1766,7 +1766,7 @@
 .ow-onboarding-strip strong { font-size: 12px; }
 .ow-onboarding-strip small { color: var(--muted); font-size: 11px; }
 .ow-onboarding-strip a { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-size: 11px; font-weight: 600; text-decoration: none; }
-.ow-home__hero { position: relative; display: flex; min-height: 220px; overflow: hidden; padding: 28px 30px; background: linear-gradient(112deg, color-mix(in srgb, var(--surface) 97%, transparent), color-mix(in srgb, var(--primary) 8%, var(--surface))); border: 1px solid var(--border); border-radius: 14px; }
+.ow-home__hero { position: relative; display: flex; min-height: 220px; overflow: hidden; padding: 28px 30px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .ow-home__hero-copy { position: relative; z-index: 1; max-width: 580px; }
 .ow-home__hero h2 { margin: 12px 0 8px; font-size: clamp(23px, 3vw, 32px); font-weight: 650; letter-spacing: -0.05em; }
 .ow-home__hero p { max-width: 520px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
@@ -1783,7 +1783,7 @@
 .ow-metric { position: relative; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 4px 9px; min-height: 72px; padding: 13px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .ow-metric__icon { display: grid; grid-row: span 2; width: 26px; height: 26px; place-items: center; color: var(--primary); background: var(--primary-soft); border-radius: 7px; }
 .ow-metric__label { color: var(--muted); font-size: 10px; }
-.ow-metric strong { grid-column: 2; font-size: 21px; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.ow-metric strong { grid-column: 2; font-size: 21px; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ow-metric small { align-self: end; color: var(--muted); font-size: 10px; }
 .ow-home-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.8fr); gap: 10px; }
 .ow-home-panel { min-height: 168px; }
@@ -1977,6 +1977,41 @@
   .ow-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ow-home-grid { grid-template-columns: 1fr; }
   .ow-review-stats { gap: 22px; }
+}
+
+/* Interview workspace: a quiet, evidence-first reading rhythm. */
+.product-page--interview .interview-setup {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 70px 160px auto;
+  align-items: center;
+  gap: 10px;
+}
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); }
+.auth-card { display: grid; gap: 10px; width: min(100%, 420px); padding: 32px; border: 1px solid var(--border-strong); background: var(--surface); }
+.auth-card__mark { display: grid; width: 42px; height: 42px; place-items: center; color: var(--primary); border: 1px solid var(--border-strong); background: var(--primary-soft); }
+.auth-card h1 { margin: 4px 0 0; font-size: 26px; letter-spacing: -0.03em; }
+.auth-card p { margin: 0 0 12px; color: var(--muted); line-height: 1.65; }
+.auth-card label { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.auth-card__switch { justify-self: start; padding: 4px 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.interview-question {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.interview-question h2 { margin: 0 0 22px; font-size: 20px; line-height: 1.5; font-weight: 650; }
+.interview-question__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.interview-history { display: grid; gap: 10px; }
+.interview-history__item { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 18px; padding: 18px; border: 1px solid var(--border); background: var(--surface); }
+.interview-history__item h3 { margin: 6px 0 10px; font-size: 15px; line-height: 1.5; }
+.interview-history__item p { margin: 0; color: var(--muted); white-space: pre-wrap; line-height: 1.65; }
+.interview-feedback { display: grid; align-content: start; gap: 6px; padding-left: 18px; border-left: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.interview-feedback strong { color: var(--primary); font-size: 24px; }
+@media (max-width: 720px) {
+  .product-page--interview .interview-setup { grid-template-columns: 1fr; }
+  .interview-history__item { grid-template-columns: 1fr; }
+  .interview-feedback { padding: 12px 0 0; border-top: 1px solid var(--border); border-left: 0; }
 }
 
 .product-section { margin-top: 22px; }

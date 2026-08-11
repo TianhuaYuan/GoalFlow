@@ -8,9 +8,10 @@ from sqlalchemy import DateTime, Integer, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class CoachPolicy(Base):
+class CoachPolicy(WorkspaceScopedMixin, Base):
     __tablename__ = "coach_policies"
 
     id: Mapped[int] = mapped_column(primary_key=True)

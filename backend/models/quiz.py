@@ -8,9 +8,10 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, Stri
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
+from core.workspace import WorkspaceScopedMixin
 
 
-class QuizQuestion(Base):
+class QuizQuestion(WorkspaceScopedMixin, Base):
     __tablename__ = "quiz_questions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -36,7 +37,7 @@ class QuizQuestion(Base):
         return d
 
 
-class QuizAttempt(Base):
+class QuizAttempt(WorkspaceScopedMixin, Base):
     __tablename__ = "quiz_attempts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -47,4 +48,5 @@ class QuizAttempt(Base):
     is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
     evaluated_by: Mapped[str] = mapped_column(String(16), default="code")  # code/llm
     judge_feedback: Mapped[str] = mapped_column(Text, default="")  # 证据化评分反馈
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

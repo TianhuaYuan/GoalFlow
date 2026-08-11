@@ -1,6 +1,6 @@
 # 🧠 Cortex
 
-**本地优先、可私有 Web 部署的 AI 学习规划工具**——数据主权 + 认知模式学习 MRI + 学习飞轮闭环
+**本地优先、可私有 Web 部署的自适应 AI 面试与学习教练**——把简历、JD、面试回答、测验、复习与讲解沉淀为可追溯证据，并持续生成下一步训练行动
 
 [![Python](https://img.shields.io/badge/python-3.12+-blue)](https://python.org)
 [![React](https://img.shields.io/badge/react-19-61dafb)](https://react.dev)
@@ -8,7 +8,25 @@
 [![LangGraph](https://img.shields.io/badge/langgraph-1.2+-ea580c)](https://langchain-ai.github.io/langgraph)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-> 你下载即用，数据全在本地，LLM key 你自己的。核心差异化：**认知模式学习 MRI + 学习飞轮闭环**，不是又一个喂资料的学习软件。
+> 你下载即用，数据全在本地，LLM key 你自己的。核心差异化：**Evidence-driven Capability Runtime + 自适应面试闭环**，不是又一个把多个 Worker 拼在一起的 Agent Demo。
+
+## 秋招项目定位
+
+Cortex 与另外两个项目的能力边界明确：
+
+- `ai-resume-analyzer`：Agentic RAG、MCP、检索优化和求职内容全栈产品。
+- `cr-agent`：request-scoped Supervisor-Worker、并行审查、容错和 Judge 评测。
+- Cortex：长期学习状态、证据账本、确定性策略、用户确认干预和可恢复 Capability Job。
+
+核心链路：
+
+```text
+Resume/JD → Capability Profile → Mock Interview → Evidence
+         → Adaptive Follow-up → Intervention → Task/Review
+         → New Evidence → Updated Learning State
+```
+
+详细边界见 [docs/adr/001-product-boundary.md](docs/adr/001-product-boundary.md)，架构取舍见 [docs/adr/002-evidence-driven-runtime.md](docs/adr/002-evidence-driven-runtime.md)，演示流程见 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)。
 
 ---
 

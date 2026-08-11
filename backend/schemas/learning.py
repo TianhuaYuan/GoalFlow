@@ -27,6 +27,8 @@ class LearningEventCreate(BaseModel):
 
 class InterventionDecisionRequest(BaseModel):
     approved: bool
+    action: Literal["approved", "rejected", "deferred", "undone"] | None = None
+    reason: str = ""
 
 
 class LearningEventView(BaseModel):

@@ -113,6 +113,106 @@ async def _migration_v3(conn: AsyncConnection) -> None:
     await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_intervention_proposals_event_id ON intervention_proposals (event_id)"))
 
 
+async def _migration_v4(conn: AsyncConnection) -> None:
+    """Add workspace scope to all pre-existing user-owned tables.
+
+    Existing desktop data is assigned to workspace 1.  The bootstrap step
+    creates that workspace before any private-web request is accepted.
+    """
+    scoped_tables = (
+        "agent_runs", "agent_events", "agent_action_executions", "assessment_sessions",
+        "question_presentations", "assessment_attempts", "blindspot_profiles",
+        "conversations", "messages", "conversation_attachments", "fsrs_cards",
+        "revision_queue", "focus_sessions", "intervention_proposals", "learning_events",
+        "learning_evidence", "materials", "coach_policies",
+        "quiz_questions", "quiz_attempts", "capability_jobs", "capability_job_events",
+        "capability_invocations", "skill_topics", "skill_graph_edges", "mastery_scores",
+        "targets", "learning_plans", "plan_stages", "learning_tasks", "transfer_attempts",
+        "usage_records", "profile", "providers",
+    )
+    for table in scoped_tables:
+        await _add_missing_columns(conn, table, (("workspace_id", "INTEGER DEFAULT 1"),))
+        await conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_workspace_id ON {table} (workspace_id)"))
+    await _add_missing_columns(
+        conn,
+        "learning_events",
+        (
+            ("schema_version", "VARCHAR(16) DEFAULT '1'"),
+            ("correlation_id", "VARCHAR(96)"),
+            ("causation_id", "VARCHAR(96)"),
+            ("idempotency_key", "VARCHAR(160)"),
+        ),
+    )
+    await _add_missing_columns(
+        conn,
+        "intervention_proposals",
+        (
+            ("decision_key", "VARCHAR(160)"),
+            ("task_id", "INTEGER"),
+            ("decision_reason", "TEXT"),
+            ("decided_at", "DATETIME"),
+        ),
+    )
+    await _add_missing_columns(
+        conn,
+        "learning_tasks",
+        (("source_proposal_id", "INTEGER"), ("idempotency_key", "VARCHAR(160)")),
+    )
+    await _add_missing_columns(conn, "quiz_attempts", (("idempotency_key", "VARCHAR(160)"),))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_attempts_idempotency ON quiz_attempts (idempotency_key)"))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_learning_events_idempotency ON learning_events (idempotency_key)"))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_interventions_decision_key ON intervention_proposals (decision_key)"))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_learning_tasks_idempotency ON learning_tasks (idempotency_key)"))
+    await conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS outbox_messages ("
+            "id INTEGER PRIMARY KEY, message_id VARCHAR(96) NOT NULL UNIQUE, "
+            "workspace_id INTEGER DEFAULT 1, aggregate_type VARCHAR(64) NOT NULL, "
+            "aggregate_id VARCHAR(96) NOT NULL, event_type VARCHAR(96) NOT NULL, "
+            "payload JSON DEFAULT '{}', status VARCHAR(24) DEFAULT 'pending', "
+            "available_at DATETIME DEFAULT CURRENT_TIMESTAMP, claimed_at DATETIME, "
+            "processed_at DATETIME, attempt INTEGER DEFAULT 0, last_error TEXT)"
+        )
+    )
+    await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_outbox_messages_status ON outbox_messages (status, available_at)"))
+    await conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS interview_sessions ("
+            "id INTEGER PRIMARY KEY, workspace_id INTEGER DEFAULT 1, subject VARCHAR(128) NOT NULL, "
+            "target_id INTEGER, resume_material_id INTEGER, jd_material_id INTEGER, status VARCHAR(24) DEFAULT 'active', "
+            "difficulty INTEGER DEFAULT 2, metadata_json JSON DEFAULT '{}', started_at DATETIME DEFAULT CURRENT_TIMESTAMP, completed_at DATETIME)"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS interview_turns ("
+            "id INTEGER PRIMARY KEY, workspace_id INTEGER DEFAULT 1, session_id INTEGER NOT NULL, sequence INTEGER DEFAULT 0, "
+            "question TEXT NOT NULL, answer TEXT, evaluation JSON DEFAULT '{}', evidence_id INTEGER, followup_reason VARCHAR(256) DEFAULT '', "
+            "status VARCHAR(24) DEFAULT 'presented', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, submitted_at DATETIME)"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS learning_state_snapshots ("
+            "id INTEGER PRIMARY KEY, workspace_id INTEGER DEFAULT 1, subject VARCHAR(128) NOT NULL, "
+            "version INTEGER DEFAULT 0, mastery FLOAT DEFAULT 0, uncertainty FLOAT DEFAULT 1, "
+            "error_streak INTEGER DEFAULT 0, evidence_count INTEGER DEFAULT 0, "
+            "projected_from_event_id VARCHAR(96), updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+            "CONSTRAINT uq_learning_state_subject UNIQUE(workspace_id, subject))"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS task_actions ("
+            "id INTEGER PRIMARY KEY, workspace_id INTEGER DEFAULT 1, task_id INTEGER NOT NULL, "
+            "action VARCHAR(24) NOT NULL, previous_status VARCHAR(16), next_status VARCHAR(16) NOT NULL, "
+            "idempotency_key VARCHAR(160) NOT NULL UNIQUE, metadata JSON DEFAULT '{}', "
+            "created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"
+        )
+    )
+    await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_task_actions_task_id ON task_actions (task_id, created_at)"))
+
+
 async def ensure_schema(conn: AsyncConnection) -> int:
     await conn.execute(
         text(
@@ -133,4 +233,8 @@ async def ensure_schema(conn: AsyncConnection) -> int:
         await _migration_v3(conn)
         await conn.execute(text("INSERT INTO schema_migrations(version) VALUES (3)"))
         current = 3
+    if current < 4:
+        await _migration_v4(conn)
+        await conn.execute(text("INSERT INTO schema_migrations(version) VALUES (4)"))
+        current = 4
     return int(current)
