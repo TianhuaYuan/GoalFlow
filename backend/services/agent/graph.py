@@ -25,7 +25,7 @@ from services.agent.quality import (
     evaluate_report_consistency,
     evaluate_research_quality,
 )
-from services.learning.capabilities import sanitize_worker_context
+from services.learning.capabilities import CAPABILITY_BY_ROLE, sanitize_worker_context
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,23 @@ def _make_worker_node(worker):
         context.setdefault("_run_id", state.get("run_id"))
         context.setdefault("_intent", state.get("intent"))
         context.setdefault("_upstream_results", state.get("worker_results") or [])
+        requested_tools = set(context.get("allowed_tools") or [])
+        capability_name = CAPABILITY_BY_ROLE.get(worker.role, worker.role)
+        if requested_tools and not ({worker.role, capability_name} & requested_tools):
+            result = WorkerResult.failure(
+                worker.role,
+                error={
+                    "code": "tool_not_allowed",
+                    "message": f"Worker {worker.role} is not allowed by the run tool policy",
+                    "category": "policy",
+                    "retryable": False,
+                },
+                caused_by=state.get("intent"),
+            )
+            return {
+                "worker_results": [result.model_dump(mode="json")],
+                "errors": [result.error.model_dump()],
+            }
         result = await worker.run_typed(
             context, caused_by=state.get("intent")
         )

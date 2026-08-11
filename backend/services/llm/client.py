@@ -109,6 +109,9 @@ class LLMClient:
             max_retries=0,  # 重试策略由 with_retry 统一管理
         )
         self.budget = RetryBudget(max_retries=2, base_delay=1.0, timeout=timeout)
+        # Per-client accumulator lets long-running Agent runs expose the real
+        # provider usage even when several workers share one client.
+        self.usage_totals = LLMUsage()
         # 每个 provider 独立熔断器：连续失败 5 次进入 OPEN，30s 后试探
         self.breaker = CircuitBreaker(
             name=f"llm:{model}", failure_threshold=5, recovery_timeout=30.0
@@ -150,6 +153,8 @@ class LLMClient:
             delta = chunk.choices[0].delta.content
             if delta:
                 yield delta, None
+        self.usage_totals.prompt_tokens += usage.prompt_tokens
+        self.usage_totals.completion_tokens += usage.completion_tokens
         yield None, usage
 
     async def chat(self, messages: list[dict], temperature: float = 0.3) -> tuple[str, LLMUsage]:
@@ -162,4 +167,7 @@ class LLMClient:
             breaker=self.breaker,
         )
         content = resp.choices[0].message.content or ""
-        return content, LLMUsage.from_usage(resp.usage)
+        usage = LLMUsage.from_usage(resp.usage)
+        self.usage_totals.prompt_tokens += usage.prompt_tokens
+        self.usage_totals.completion_tokens += usage.completion_tokens
+        return content, usage

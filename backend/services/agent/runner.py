@@ -19,6 +19,7 @@ from models.agent import AgentEvent, AgentRun
 from services.agent.checkpointer import make_checkpointer
 from services.agent.common import _is_user_node
 from services.agent.graph import build_agent_graph
+from services.llm.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -269,8 +270,14 @@ async def _run_graph(
         checkpointer = await make_checkpointer()
         graph = build_agent_graph(intent, AsyncSessionLocal, llm_client, checkpointer=checkpointer)
         config = _stream_config(thread_id)
+        usage_before = getattr(llm_client, "usage_totals", None)
+        before_prompt = getattr(usage_before, "prompt_tokens", 0) if usage_before else 0
+        before_completion = getattr(usage_before, "completion_tokens", 0) if usage_before else 0
 
         if resume_value is not None:
+            checkpoint_state = await graph.aget_state(config)
+            if not context:
+                context = (getattr(checkpoint_state, "values", {}) or {}).get("context") or {}
             inputs: dict | Command = Command(resume=resume_value)
         else:
             inputs = {
@@ -288,11 +295,64 @@ async def _run_graph(
         final_result = (
             snapshot.values.get("result") if hasattr(snapshot, "values") else None
         )
+        usage_after = getattr(llm_client, "usage_totals", None)
+        prompt_tokens = max(
+            0,
+            (getattr(usage_after, "prompt_tokens", 0) if usage_after else 0) - before_prompt,
+        )
+        completion_tokens = max(
+            0,
+            (getattr(usage_after, "completion_tokens", 0) if usage_after else 0)
+            - before_completion,
+        )
+        if prompt_tokens or completion_tokens:
+            await _write_event(
+                run_id,
+                "usage",
+                {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                cause_by="runtime",
+            )
+            async with AsyncSessionLocal() as usage_db:
+                await record_usage(
+                    usage_db,
+                    feature=f"Agent:{intent}",
+                    provider="agent",
+                    model=getattr(llm_client, "model", ""),
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    request_id=f"agent:{run_id}:{owner_id}",
+                )
+        run_meta = {
+            "intent": intent,
+            "context": {
+                key: value
+                for key, value in (context or {}).items()
+                if key
+                in {"target_id", "topic", "tier", "duration_days", "allowed_tools", "budget_tokens"}
+            },
+            "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
+            "memory": [
+                {
+                    "worker": item.get("worker"),
+                    "status": item.get("status"),
+                    "latency_ms": item.get("latency_ms", 0),
+                    "has_output": item.get("output") is not None,
+                }
+                for item in (snapshot.values.get("worker_results") or [])
+                if isinstance(item, dict)
+            ],
+        }
+        if isinstance(final_result, dict):
+            final_result = {**final_result, "_meta": run_meta}
+        else:
+            final_result = {"value": final_result, "_meta": run_meta}
         if next_nodes:
             # 图停在 interrupt：写 interrupt 事件（payload 含审批摘要）
             for value in _interrupt_values(snapshot):
                 await _write_event(run_id, "interrupt", value)
-            await _update_run_status(run_id, "awaiting_approval")
+            await _update_run_status(run_id, "awaiting_approval", state_snapshot=final_result)
         else:
             await _update_run_status(run_id, "done", state_snapshot=final_result)
 

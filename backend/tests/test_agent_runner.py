@@ -126,3 +126,20 @@ async def test_cancel_running(client, monkeypatch):
     assert resp.status_code == 200
     body = await _wait_status(client, run_id, "cancelled")
     assert body["status"] == "cancelled"
+
+
+async def test_agent_persists_context_memory_and_enforces_tool_policy(client):
+    """Run metadata must be auditable and an explicit tool policy must deny non-matching workers."""
+    resp = await client.post(
+        "/api/agent/run",
+        json={
+            "intent": "mri",
+            "context": {"topic": "asyncio", "allowed_tools": ["not_allowed"]},
+        },
+    )
+    run_id = resp.json()["run_id"]
+    done = await _wait_status(client, run_id, "done")
+    meta = done["state_snapshot"]["_meta"]
+    assert meta["context"] == {"topic": "asyncio", "allowed_tools": ["not_allowed"]}
+    assert meta["memory"][0]["worker"] == "pattern_miner"
+    assert meta["memory"][0]["status"] == "degraded"
