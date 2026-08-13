@@ -109,6 +109,8 @@ npm run dev
 
 打开 `http://localhost:5175`。
 
+可选：不依赖 Settings 界面的话，可复制 `.env.example` 为 `backend/.env` 用环境变量预设配置（端口、LLM Provider、token 预算等）；不配置时全部走默认值，数据落在本地目录。
+
 首次使用：
 
 1. Settings 里配 LLM Provider（DeepSeek/OpenAI/通义/Ollama 都行，填 key 选模型）。
