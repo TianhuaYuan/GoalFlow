@@ -1,6 +1,6 @@
 """Agent 编排共享状态（数据总线）。
 
-复制自 cr-agent supervisor/state.py 的 reducer 模式：
+reducer 模式：
 - `worker_results` / `errors` 用 `Annotated[list, operator.add]`——多 worker 并发分支
   各自返回结果片段，LangGraph 用 add reducer 拼成完整列表，节点不关心"别人的结果"
 - state 只放 JSON 安全数据；`db`/`llm_client` 靠闭包捕获（worker 构造时传入），

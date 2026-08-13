@@ -58,17 +58,18 @@ async def import_upload_as_material(
     if len(content.strip()) < 10:
         raise AppError("File has no usable text", status_code=400, error_code="empty_content")
 
-    uploads = settings.data_dir / "uploads"
-    uploads.mkdir(parents=True, exist_ok=True)
-    safe_filename = f"{uuid4().hex}{Path(filename).suffix.lower()}"
-    (uploads / safe_filename).write_bytes(raw)
-
     content_hash = hashlib.sha256(content.strip().encode()).hexdigest()
     duplicate = (
         await db.execute(select(Material).where(Material.content_hash == content_hash))
     ).scalars().first()
     if duplicate is not None:
-        return UploadedMaterial(duplicate, True, safe_filename, len(content))
+        return UploadedMaterial(duplicate, True, filename, len(content))
+
+    # 仅新内容写盘（避免重复上传产生孤儿文件）
+    uploads = settings.data_dir / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    safe_filename = f"{uuid4().hex}{Path(filename).suffix.lower()}"
+    (uploads / safe_filename).write_bytes(raw)
 
     material = Material(
         content_hash=content_hash,

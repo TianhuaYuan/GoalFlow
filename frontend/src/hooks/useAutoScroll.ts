@@ -2,9 +2,9 @@ import { type RefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /* ---------- 自动吸底 + 用户滚动锁定 ----------
- * 精简自 lobe-chat src/hooks/useAutoScroll.ts（LobeHub Community License，纯逻辑无版权问题）：
  * rAF 双帧贴底；用户上滚（距底 > threshold）则停止自动吸底；
- * 流式结束（enabled true→false）时保留滚动位置不被 DOM 重渲染重置。 */
+ * 流式结束（enabled true→false）时保留滚动位置不被 DOM 重渲染重置。
+ * License: LobeHub Community License */
 
 interface UseAutoScrollOptions {
   /** 触发自动滚动的依赖 */

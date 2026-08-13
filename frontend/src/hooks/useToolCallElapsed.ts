@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 
 /* ---------- 工具调用耗时计时 ----------
- * 精简自 assistant-ui packages/react/src/hooks/useToolCallElapsed.ts（MIT）：
- * 运行中每秒 tick 更新当前耗时；结束后返回固定耗时。 */
+ * 运行中每秒 tick 更新当前耗时；结束后返回固定耗时。（MIT） */
 
 interface UseToolCallElapsedOptions {
   /** 调用开始时间戳（ms） */

@@ -1,4 +1,4 @@
-"""教学策略（/api/policies）：版本化 + 回滚 + 演化触发。"""
+"""教学策略（/api/policies）：查看当前 active 策略（策略演化由 Agent weekly_report intent 内部触发）。"""
 
 from __future__ import annotations
 
@@ -7,11 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
-from core.exceptions import NotFoundError
 from models.policy import CoachPolicy
-from models.provider import LLMProvider
-from services.llm.client import LLMClient
-from services.meta_coach import evolve_policy
 
 router = APIRouter(prefix="/policies")
 
@@ -41,31 +37,3 @@ async def get_active(db: AsyncSession = Depends(get_db)):
     )
     p = result.scalars().first()
     return {"policy": _policy_to_dict(p) if p else None}
-
-
-@router.post("/evolve")
-async def evolve(db: AsyncSession = Depends(get_db)):
-    """Reflexion 演化：产生新版本策略（LLM 或规则）。"""
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
-
-    policy = await evolve_policy(db, llm_client)
-    return {"policy": _policy_to_dict(policy)}
-
-
-@router.post("/{policy_id}/rollback")
-async def rollback(policy_id: int, db: AsyncSession = Depends(get_db)):
-    """回滚到指定版本（该版本激活，其余归档）。"""
-    target = await db.get(CoachPolicy, policy_id)
-    if target is None:
-        raise NotFoundError("策略不存在")
-    others = (await db.execute(select(CoachPolicy).where(CoachPolicy.id != policy_id))).scalars()
-    for p in others:
-        p.status = "archived"
-    target.status = "active"
-    await db.commit()
-    await db.refresh(target)
-    return {"policy": _policy_to_dict(target)}

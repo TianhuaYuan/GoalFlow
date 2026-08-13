@@ -17,7 +17,11 @@ logger = logging.getLogger(__name__)
 
 
 async def build_graph(db: AsyncSession) -> dict:
-    """构建图谱数据：节点（主题+掌握度）+ 边（前置关系）。"""
+    """构建图谱数据：节点（主题+掌握度）+ 边（前置关系）。
+
+    节点 id 用 `topic-{id}`；边用主题名引用（skill_topics.name 唯一索引保证无重名，
+    前端按 label 匹配节点 id 即可靠）。
+    """
     topics = (await db.execute(select(SkillTopic).order_by(SkillTopic.name))).scalars().all()
     edges = (await db.execute(select(SkillGraphEdge))).scalars().all()
 

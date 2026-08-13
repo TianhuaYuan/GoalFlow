@@ -1,4 +1,4 @@
-"""M4 灵魂测试：端到端不 mock 中间环 —— 做错 → 路线标 weak → 任务加密 → DB 更新。"""
+"""端到端自适应闭环测试：不 mock 中间环 —— 做错 → 路线标 weak → 任务加密 → DB 更新。"""
 
 from __future__ import annotations
 
@@ -60,9 +60,9 @@ async def test_adaptive_loop_wrong_answer(client):
 
 async def test_adaptive_loop_correct_answer_recovers(client):
     """答对 → 掌握度上升；weak 后答对回 learning。"""
-    await client.post("/api/quiz/generate", json={"topic": "Pydantic", "count": 2})
+    gen = (await client.post("/api/quiz/generate", json={"topic": "Pydantic", "count": 2})).json()["questions"]
+    wrong = gen[0]
     # 先做错一题变 weak
-    wrong = (await client.get("/api/quiz/next", params={"topic": "Pydantic"})).json()["question"]
     # 模板简答题 answer 是长文本，答错：提交空泛答案
     await client.post("/api/quiz/attempts", json={"question_id": wrong["id"], "user_answer": "我不知道"})
 
@@ -78,11 +78,8 @@ async def test_adaptive_loop_correct_answer_recovers(client):
 
 async def test_wrong_bank(client):
     """错题本：答错的题进入错题本。"""
-    await client.post("/api/quiz/generate", json={"topic": "SQLAlchemy", "count": 2})
-    q = (await client.get("/api/quiz/next", params={"topic": "SQLAlchemy"})).json()["question"]
-    # 多选题/简答题答错（模板简答题 code_grade=0.5 不算错；用选择题）
-    # 模板第二题是选择题，但 next 返回第一题（简答）。构造：用 generate 返回的题目列表里的选择题
     gen = (await client.post("/api/quiz/generate", json={"topic": "SQLAlchemy", "count": 3})).json()["questions"]
+    # 多选题/简答题答错（模板简答题 code_grade=0.5 不算错；用选择题）
     choice = next((x for x in gen if x["options"]), gen[0])
     await client.post("/api/quiz/attempts", json={"question_id": choice["id"], "user_answer": "Z"})
 

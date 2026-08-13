@@ -10,10 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.exceptions import NotFoundError
-from models.provider import LLMProvider
 from models.target import LearningPlan, LearningTarget
 from schemas.plan import PlanGenerate
-from services.llm.client import LLMClient
+from services.llm.client import get_llm_client
 from services.plan_generator import generate_plan, get_plan_tree, plan_diff
 from services.research import research_topic
 
@@ -57,11 +56,7 @@ async def research(body: PlanGenerate, db: AsyncSession = Depends(get_db)):
     if target is None:
         raise NotFoundError("目标不存在")
 
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
+    llm_client = await get_llm_client(db)
 
     data = await research_topic(target.title, llm_client)
     return {"research": data, "used_llm": llm_client is not None, "used_web": bool(data.get("sources"))}
@@ -75,15 +70,7 @@ async def create_plan(body: PlanGenerate, db: AsyncSession = Depends(get_db)):
         raise NotFoundError("目标不存在")
 
     # 优先用 active provider 的 LLM
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(
-            base_url=provider.base_url,
-            api_key=provider.api_key,
-            model=provider.model,
-        )
+    llm_client = await get_llm_client(db)
 
     plan = await generate_plan(db, target, llm_client)
     tree = await get_plan_tree(db, plan.id)

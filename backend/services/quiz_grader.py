@@ -1,16 +1,16 @@
-"""判卷服务：证据化评分（Feynman-Loop 启发）+ scry 确定性判对。
+"""判卷服务：证据化评分 + scry 确定性判对。
 
 LLM 只产出得分点（每点含用户答案逐字引用），总分由代码计算：
 score = Σ(point.score) / Σ(point.max)。防 LLM 判官放水。
 无 LLM / 解析失败时降级：选择题规则比对（scry 归一化增强层），简答题标中性待人工。
 
-scry 增强层移植自 scry grading.rs（vendor/learning/scry/crates/memory-engine-core/src/grading.rs）：
+scry 增强层归一化管线：
 NFKD 去组合符 + 小写 + 非字母数字→空格 + 等价组整词替换 + 忽略词剔除 + levenshtein 近误判定。
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
 import re
 import unicodedata
@@ -63,7 +63,7 @@ def _normalize(text: str) -> str:
     return re.sub(r"[\s，。！？、；：,.!?;:'\"‘’“”（）()\[\]]", "", text or "")
 
 
-# ---- 模糊兜底（升级自 Feynman-Loop verification.py）----
+# ---- 模糊兜底 ----
 # 引用短于此长度证明不了什么（"它"、"这个链条"），视为缺失证据。
 _MIN_EVIDENCE_CHARS = 10
 # 模糊兜底比例下限：引用字符的 ≥90% 按顺序出现在原文才算命中。
@@ -77,7 +77,7 @@ def _norm(text: str) -> str:
 
 
 def evidence_supported(text: str, evidence: str) -> bool:
-    """证据引用是否真实存在于原文（规范化、近逐字）。升级自 Feynman-Loop verification.py。
+    """证据引用是否真实存在于原文（规范化、近逐字）。
 
     模糊规则：引用字符的 ≥90% 必须按顺序出现在原文中（匹配块求和）。
     能容忍漏掉一个词或一处智能引号差异；复述或臆造的引用达不到 90% 顺序重叠。
@@ -93,7 +93,7 @@ def evidence_supported(text: str, evidence: str) -> bool:
 
 
 def verify_quotes(points: list[dict], source_text: str) -> tuple[list[dict], int]:
-    """证据校验（升级自 Feynman-Loop verification.py 的两层设计）。
+    """证据校验（两层设计）。
 
     快速路径：规范化（去空白/常见标点）子串包含——处理中英文标点差异；
     兜底：in-order ≥90% 顺序匹配（evidence_supported）——智能引号/漏字不误降级。
@@ -112,14 +112,14 @@ def verify_quotes(points: list[dict], source_text: str) -> tuple[list[dict], int
     return verified, failures
 
 
-# ---- scry 确定性 Grader（移植自 scry grading.rs）----
+# ---- scry 确定性 Grader ----
 # 归一化管线：NFKD 去组合符 → 小写 → 非字母数字→空格 → 折叠空白；
 # 再按长度降序整词替换等价组别名（防子串误替换），最后剔除忽略词。
 # 近误判定：levenshtein 距离 ≤ near_miss_threshold 判 Close（部分分/标记），否则判错。
 
 
 def _base_normalize(value: str) -> str:
-    """NFKD 去组合符 + 小写 + 非字母数字→空格 + 折叠空白。移植自 scry grading.rs::base_normalize。"""
+    """NFKD 去组合符 + 小写 + 非字母数字→空格 + 折叠空白。"""
     text = value or ""
     decomposed = unicodedata.normalize("NFKD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
@@ -129,7 +129,7 @@ def _base_normalize(value: str) -> str:
 
 
 def _apply_equivalence_groups(value: str, groups: Sequence[Sequence[str]]) -> str:
-    """等价组：组内除 canonical 外均为别名，整词替换为 canonical。移植自 scry grading.rs::apply_equivalence_groups。"""
+    """等价组：组内除 canonical 外均为别名，整词替换为 canonical。"""
     replacements: list[tuple[str, str]] = []
     for group in groups:
         entries = [_base_normalize(entry) for entry in group]
@@ -144,7 +144,7 @@ def _apply_equivalence_groups(value: str, groups: Sequence[Sequence[str]]) -> st
 
 
 def _strip_ignored_tokens(value: str, ignored_tokens: Sequence[str]) -> str:
-    """剔除忽略词（整词匹配）。移植自 scry grading.rs::strip_ignored_tokens。"""
+    """剔除忽略词（整词匹配）。"""
     replacements = [
         (norm, "")
         for token in ignored_tokens
@@ -154,7 +154,7 @@ def _strip_ignored_tokens(value: str, ignored_tokens: Sequence[str]) -> str:
 
 
 def _replace_whole_tokens(value: str, replacements: Sequence[tuple[str, str]]) -> str:
-    """按空白分词的整词替换（不做子串替换）。移植自 scry grading.rs::replace_whole_tokens。"""
+    """按空白分词的整词替换（不做子串替换）。"""
     out: list[str] = []
     for token in value.split():
         for frm, to in replacements:
@@ -172,7 +172,7 @@ def normalize_answer(
     equivalence_groups: Sequence[Sequence[str]] = (),
     ignored_tokens: Sequence[str] = (),
 ) -> str:
-    """scry 完整归一化：供"用户答案 vs 正确答案"比对（选择题/填空题）。移植自 scry grading.rs::normalize_for_comparison。
+    """scry 完整归一化：供"用户答案 vs 正确答案"比对（选择题/填空题）。
 
     示例：``normalize_answer("  CHARLIE! ") == "charlie"``，``normalize_answer("crédō") == "credo"``。
     """
@@ -185,7 +185,7 @@ def normalize_answer(
 
 
 def _near_miss_threshold(length: int) -> int:
-    """近误阈值：≤4→0, 5-8→1, ≥9→2。移植自 scry grading.rs::near_miss_threshold。"""
+    """近误阈值：≤4→0, 5-8→1, ≥9→2。"""
     if length <= 4:
         return 0
     if length <= 8:
@@ -194,7 +194,7 @@ def _near_miss_threshold(length: int) -> int:
 
 
 def _levenshtein(left: str, right: str) -> int:
-    """字符级编辑距离（Rust 移植）。移植自 scry grading.rs::levenshtein。"""
+    """字符级编辑距离。"""
     if left == right:
         return 0
     right_chars = list(right)
@@ -222,7 +222,6 @@ def answers_match(
     - ``exact``：归一化后相等（判对，如 "charlie"/"CHARLIE!"/"charlie," 对 "Charlie"）；
     - ``close``：归一化后 levenshtein 距离 ≤ 阈值（近误，给部分分/标记）；
     - ``none``：判错。
-    移植自 scry grading.rs::grade_normalized_exact（Correct/Close/Wrong 三段）。
     """
     if isinstance(accepted, str):
         accepted = (accepted,)
@@ -268,18 +267,6 @@ def _correct_option_text(question: QuizQuestion) -> str | None:
             return _strip_option_prefix(str(options[pos]))
         return None
     return _strip_option_prefix(answer) or None
-
-
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
 
 
 def _code_grade(question: QuizQuestion, user_answer: str) -> GradeResult:
@@ -361,7 +348,7 @@ async def grade(
                 ],
                 temperature=0,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
             points = data.get("score_points", [])
             if points:
                 # 证据校验：quote 找不到则降级该点（防编造引用放水）

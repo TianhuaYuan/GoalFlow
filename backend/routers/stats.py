@@ -33,7 +33,7 @@ async def _streak(db: AsyncSession) -> int:
     return streak
 
 
-async def _badges(db: AsyncSession) -> list[dict]:
+async def _badges(db: AsyncSession, streak: int) -> list[dict]:
     """成就徽章：基于数据规则的确定性判定。"""
     badges: list[dict] = []
 
@@ -61,7 +61,7 @@ async def _badges(db: AsyncSession) -> list[dict]:
         ("blindspot_found", "认知洞察", "识别出认知盲区", int(blindspots) >= 1),
         ("mastery_80", "精通者", "任一主题掌握度达标", int(mastered) >= 1),
         ("focus_60", "深度专注", "累计专注 60 分钟", int(focus_min) >= 3600),
-        ("streak_7", "七日坚持", "连续打卡 7 天", await _streak(db) >= 7),
+        ("streak_7", "七日坚持", "连续打卡 7 天", streak >= 7),
     ]
     for key, name, desc, unlocked in rules:
         badges.append({"key": key, "name": name, "description": desc, "unlocked": unlocked})
@@ -72,7 +72,7 @@ async def _badges(db: AsyncSession) -> list[dict]:
 async def stats(db: AsyncSession = Depends(get_db)):
     """激励总览：连续打卡 + 徽章 + 专注统计。"""
     streak = await _streak(db)
-    badges = await _badges(db)
+    badges = await _badges(db, streak)
     focus_total = (
         await db.execute(select(func.sum(FocusSession.duration_seconds)).select_from(FocusSession))
     ).scalar_one() or 0

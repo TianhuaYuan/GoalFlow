@@ -65,7 +65,7 @@ export default function AgentStudio() {
   const [run, setRun] = useState<AgentRun | null>(null)
   const [status, setStatus] = useState<string>('idle')
   const [nodeStates, setNodeStates] = useState<Record<string, NodeState>>({})
-  // worker_progress → 工具/活动卡片（ToolCallCard 形态，assistant-ui/agent-ui）
+  // worker_progress → 工具/活动卡片（ToolCallCard 形态）
   const [toolItems, setToolItems] = useState<ToolCallItem[]>([])
   const [tokens, setTokens] = useState('')
   const [approval, setApproval] = useState<AgentSSEPayload | null>(null)
@@ -76,9 +76,9 @@ export default function AgentStudio() {
   const lastEventSeqRef = useRef(0)
 
   const running = status === 'running' || status === 'awaiting_approval'
-  // rAF 打字机平滑（精简自 assistant-ui useSmooth）
+  // rAF 打字机平滑
   const smoothTokens = useSmoothText(tokens, status === 'running')
-  // 自动吸底 + 用户滚动锁定（精简自 lobe-chat useAutoScroll）
+  // 自动吸底 + 用户滚动锁定
   const { ref: tokenBodyRef, handleScroll: tokenScroll } = useAutoScroll<HTMLDivElement>({
     deps: [smoothTokens],
     enabled: status === 'running',
@@ -406,7 +406,7 @@ export default function AgentStudio() {
             </div>
           )}
 
-          {/* 审批卡内嵌对话流（CopilotKit interrupt 呈现）：待审批时就地出现在执行流中 */}
+          {/* 审批卡内嵌对话流：待审批时就地出现在执行流中 */}
           {approval && <ApprovalCard payload={approval} onDecide={decideApproval} />}
 
           <div className="agent-tokens">

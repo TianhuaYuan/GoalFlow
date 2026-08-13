@@ -1,15 +1,14 @@
 """Cortex 全局配置。
 
-本地单用户应用，无认证：所有配置均可由环境变量（CORTEX_ 前缀）覆盖，
-默认值即可直接运行。数据默认落在 %APPDATA%/CareerCoach/，测试可用
-CORTEX_DATA_DIR 指到临时目录隔离。
+本地单用户应用：无认证、无 JWT，启动即用，数据全在本地。
+所有配置均可由环境变量（CORTEX_ 前缀）覆盖，默认值即可直接运行。
+数据默认落在 %APPDATA%/CareerCoach/，测试可用 CORTEX_DATA_DIR 指到临时目录隔离。
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -22,7 +21,7 @@ def _default_data_dir() -> Path:
 
 class Settings(BaseSettings):
     app_name: str = "Cortex"
-    app_env: Literal["desktop", "web_private", "test"] = "desktop"
+    app_env: str = "local"
     host: str = "127.0.0.1"
     port: int = 8087
     log_level: str = "INFO"
@@ -40,10 +39,6 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-v4-flash"
     llm_api_key: str = ""
     llm_timeout_seconds: float = 60.0
-
-    auth_secret: str = "change-me-in-production"
-    access_token_minutes: int = 15
-    refresh_token_days: int = 30
 
     # ── token 预算预警 ──
     token_budget: int = 50000  # 用量达 80% 即预警
@@ -74,11 +69,6 @@ class Settings(BaseSettings):
 
     def ensure_dirs(self) -> None:
         """按计划的数据目录规范创建本地数据分类目录。"""
-        if self.app_env == "web_private" and not os.environ.get("CORTEX_DATA_DIR"):
-            raise RuntimeError("CORTEX_DATA_DIR is required when CORTEX_APP_ENV=web_private")
-        if self.app_env == "web_private" and self.auth_secret == "change-me-in-production":
-            raise RuntimeError("CORTEX_AUTH_SECRET must be changed when CORTEX_APP_ENV=web_private")
-
         subs = (
             "config",
             "data",

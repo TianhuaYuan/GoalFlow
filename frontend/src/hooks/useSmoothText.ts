@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 
 /* ---------- rAF 打字机平滑流式 ----------
- * 精简自 assistant-ui packages/react/src/utils/smooth/useSmooth.ts（MIT）：
  * requestAnimationFrame 驱动逐字符揭示，drainMs 均摊积压、maxCharIntervalMs
  * 限定最慢速率、maxCharsPerFrame 每帧上限；prefers-reduced-motion 自动禁用。
- * 去掉了 assistant-ui 的 MessagePartState/store 耦合，只留纯文本动画核心。 */
+ * 只保留纯文本动画核心，不依赖 store 耦合。（MIT） */
 
 export interface SmoothTextOptions {
   /** 积压未揭示字符的目标揭示时间 ms（越大越平滑，@default 250） */

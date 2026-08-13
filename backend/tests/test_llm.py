@@ -45,7 +45,7 @@ async def test_list_and_get_provider(client):
     listed = next(p for p in listing["providers"] if p["id"] == pid)
     assert "api_key" not in listed
 
-    # 详情同样打码：接口只回 masked_api_key，明文只在服务端（cherry-studio 设计）
+    # 详情同样打码：接口只回 masked_api_key，明文只在服务端
     detail = (await client.get(f"/api/llm/providers/{pid}")).json()
     assert detail["masked_api_key"] == "sk-t…-123"
     assert "api_key" not in detail
@@ -55,14 +55,16 @@ async def test_active_is_single_choice(client):
     p1 = (await client.post("/api/llm/providers", json=_create_payload(name="P1", is_active=True))).json()
     p2 = (await client.post("/api/llm/providers", json=_create_payload(name="P2", is_active=True))).json()
 
-    active = (await client.get("/api/llm/active")).json()
-    assert active["provider"]["id"] == p2["id"]
+    # 后激活的 P2 是唯一 active
+    listing = (await client.get("/api/llm/providers")).json()
+    active = [p for p in listing["providers"] if p["is_active"]]
+    assert [p["id"] for p in active] == [p2["id"]]
 
     # 把 P1 重新激活后，P2 应被取消
     await client.put(f"/api/llm/providers/{p1['id']}", json={"is_active": True})
-    active = (await client.get("/api/llm/active")).json()
-    assert active["provider"]["id"] == p1["id"]
     listing = (await client.get("/api/llm/providers")).json()
+    active = [p for p in listing["providers"] if p["is_active"]]
+    assert [p["id"] for p in active] == [p1["id"]]
     p2_after = next(p for p in listing["providers"] if p["id"] == p2["id"])
     assert p2_after["is_active"] is False
 

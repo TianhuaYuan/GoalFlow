@@ -1,12 +1,12 @@
 """Meta-Coach 自我进化（Reflexion 三阶段：反思 → 自我批判 → 自我修正）。
 
-借鉴 tutor-mcp 的设计：教学策略参数化 + 版本化（可回滚）+ 元认知循环。
+教学策略参数化 + 版本化（可回滚）+ 元认知循环。
 - LLM 可用：**Reflexion 循环**——反思草稿 → 自我批判（对照画像/数据找矛盾遗漏）→
   自我修正（依批判重出策略），最多 REFLEXION_MAX_ROUNDS 轮，修正版才采纳；
 - 无 LLM：规则演化（数据驱动的确定性策略调整）+ 确定性参数钳制（_clamp_policy）
 - 落库 coach_policies：旧版本归档，新版本 active
 
-三层记忆 → 学习者画像（借鉴 feynman-tutor references/note-management.md 的三层笔记结构）：
+三层记忆 → 学习者画像：
 - protocols（对话协议）：仅用户明确提出的要求才可进入；观察到的不能算。
   本系统对应 Profile.style_preference（onboarding 时用户显式输入）。
 - stable_patterns（稳定模式）：跨场景看得到的稳定模式，每条必须附 evidence
@@ -20,10 +20,10 @@ evolve_policy 签名与返回结构保持兼容：画像以 additive 字段
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
 import json
 import logging
-import re
 from datetime import date, datetime
 
 from sqlalchemy import func, select
@@ -45,7 +45,7 @@ DEFAULT_POLICY = {
     "quiz_per_week": 3,          # 每周自测次数
 }
 
-# 观察 → 稳定模式所需的最小独立证据数（feynman-tutor：≥N 条独立证据）
+# 观察 → 稳定模式所需的最小独立证据数（≥N 条独立证据）
 EVIDENCE_THRESHOLD = 2
 # 学习者画像在策略 content 中的 additive 字段名
 LEARNER_PROFILE_KEY = "learner_profile"
@@ -76,20 +76,8 @@ def _clamp_policy(policy: dict) -> dict:
     return out
 
 
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
-
-
 def _empty_learner_profile() -> dict:
-    """三层画像空结构（feynman-tutor note-management 的 learner-core 三层）。"""
+    """三层画像空结构。"""
     return {
         "protocols": [],        # 对话协议：仅用户明确提出的要求
         "stable_patterns": [],  # 稳定模式：每条含 pattern + evidence（附证据）
@@ -111,7 +99,7 @@ def _norm_protocols(raw: list | None) -> list[dict]:
 async def _load_learner_profile(db: AsyncSession, current: CoachPolicy | None) -> dict:
     """读取当前画像。
 
-    规则（feynman-tutor note-management）：
+    规则：
     - protocols 层只保留用户明确提出的要求 → 本系统取 Profile.style_preference；
     - stable_patterns 层剔除无证据条目（编造画像 → 降级回观察层）；
     - observations 层只保留「场景+行为」完整的记录。
@@ -187,7 +175,7 @@ def _merge_evidence(existing: list, new: list) -> list:
 def _merge_learner_profile(profile: dict, new_observations: list[dict]) -> int:
     """合并新观察并升级稳定模式。
 
-    规则（feynman-tutor note-management）：
+    规则：
     - 观察层只记「场景+行为」，不命名不归类；
     - 同一「主题+行为」达到 ≥ EVIDENCE_THRESHOLD 条独立证据 → 升级为稳定模式（附证据）；
     - 已有同名稳定模式 → 追加证据（不设阈值，证据只会更强）；
@@ -371,7 +359,7 @@ async def _llm_reflexion(
             ],
             temperature=0.4,
         )
-        data = _extract_json(content)
+        data = extract_json_object(content)
         draft = data.get("suggested_policy", {})
         draft_rationale = str(data.get("rationale", ""))
         if not isinstance(draft, dict):
@@ -389,7 +377,7 @@ async def _llm_reflexion(
             ],
             temperature=0.3,
         )
-        data2 = _extract_json(content2)
+        data2 = extract_json_object(content2)
         revised = data2.get("suggested_policy", {})
         suggested = revised if isinstance(revised, dict) else draft
         rationale = str(data2.get("rationale") or data2.get("critique") or draft_rationale)
@@ -404,7 +392,7 @@ async def evolve_policy(
 
     Reflexion 三阶段（LLM 路径）：反思草稿 → 自我批判 → 自我修正，修正版才采纳；
     无 LLM 走规则演化，两者都过 _clamp_policy 确定性钳制（correction 兜底）。
-    三层学习者画像（feynman-tutor note-management）随每次演化合并新观察，
+    三层学习者画像随每次演化合并新观察，
     达到 ≥ EVIDENCE_THRESHOLD 条独立证据才升级为稳定模式；画像以 additive 字段
     「learner_profile」写入策略 content，既有参数键与返回结构保持兼容。
     """

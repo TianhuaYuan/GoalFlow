@@ -31,7 +31,7 @@ async def test_generate_plan_fallback_template(client):
 async def test_generate_plan_with_llm(client, monkeypatch):
     """有 provider 时走 LLM，输出结构化解解析落库。"""
     from tests.fakes import FakeLLMClient
-    import routers.plans as plans_router
+    import services.llm.client as llm_client_svc
 
     llm_json = (
         '```json\n{"plan_title": "AI 开发三个月路线", "description": "定制路线", '
@@ -46,7 +46,7 @@ async def test_generate_plan_with_llm(client, monkeypatch):
         return llm_json, LLMUsage(prompt_tokens=50, completion_tokens=30)
 
     monkeypatch.setattr(FakeLLMClient, "chat", fake_chat)
-    monkeypatch.setattr(plans_router, "LLMClient", FakeLLMClient)
+    monkeypatch.setattr(llm_client_svc, "LLMClient", FakeLLMClient)
 
     # 配置 provider 激活
     await client.post(
@@ -140,7 +140,7 @@ async def test_research_web_search_success_sources(client, monkeypatch):
 async def test_research_web_search_success_with_llm(client, monkeypatch):
     """联网搜索成功 + LLM 可用 → LLM 基于真实来源提炼，资源带溯源 URL。"""
     import services.research as research_svc
-    import routers.plans as plans_router
+    import services.llm.client as llm_client_svc
     from tests.fakes import FakeLLMClient
 
     fake_sources = [{"title": "官方文档", "url": "https://docs.python.org/3/"}]
@@ -163,7 +163,7 @@ async def test_research_web_search_success_with_llm(client, monkeypatch):
         return research_json, LLMUsage(prompt_tokens=50, completion_tokens=30)
 
     monkeypatch.setattr(FakeLLMClient, "chat", fake_chat)
-    monkeypatch.setattr(plans_router, "LLMClient", FakeLLMClient)
+    monkeypatch.setattr(llm_client_svc, "LLMClient", FakeLLMClient)
     await _mock_provider(client)
 
     target_id = await _setup_target(client, title="三个月入行 AI")
@@ -179,7 +179,7 @@ async def test_research_web_search_success_with_llm(client, monkeypatch):
 async def test_research_web_fallback_llm(client, monkeypatch):
     """联网搜索失败/无结果 → 降级 LLM 自述路径（无来源，used_web=False）。"""
     import services.research as research_svc
-    import routers.plans as plans_router
+    import services.llm.client as llm_client_svc
     from tests.fakes import FakeLLMClient
 
     async def fake_search(query, limit=8):
@@ -200,7 +200,7 @@ async def test_research_web_fallback_llm(client, monkeypatch):
         return research_json, LLMUsage(prompt_tokens=10, completion_tokens=10)
 
     monkeypatch.setattr(FakeLLMClient, "chat", fake_chat)
-    monkeypatch.setattr(plans_router, "LLMClient", FakeLLMClient)
+    monkeypatch.setattr(llm_client_svc, "LLMClient", FakeLLMClient)
     await _mock_provider(client)
 
     target_id = await _setup_target(client, title="入门 AI 开发")

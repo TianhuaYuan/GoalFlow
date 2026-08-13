@@ -3,10 +3,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 /* ---------- Markdown 渲染组件 ----------
- * 精简自 assistant-ui packages/ui/src/components/assistant-ui/markdown-text.tsx（MIT）
- * + CopilotKit react-ui/src/components/chat/Markdown.tsx（MIT）：
  * react-markdown + GFM（表格/删除线/任务列表）+ 代码块 + 链接 + 图片。
- * 零依赖于 assistant-ui/CopilotKit 运行时，只用 react-markdown 生态。 */
+ * 零依赖外部运行时，只用 react-markdown 生态。（MIT） */
 
 interface MarkdownTextProps {
   children: string

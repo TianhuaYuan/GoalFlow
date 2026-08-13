@@ -1,4 +1,4 @@
-"""熔断器（复制自 ai-resume-analyzer，三态 CLOSED/OPEN/HALF_OPEN）。
+"""熔断器：三态 CLOSED/OPEN/HALF_OPEN。
 
 按外部依赖实例化（如 LLM provider 独立熔断器），避免一个服务故障拖垮所有调用。
 - OPEN 时快速失败，不执行实际调用

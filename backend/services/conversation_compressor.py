@@ -1,15 +1,15 @@
-"""对话上下文压缩（升级自 anything-llm cannonball 15/15/70 预算划分 + NextChat estimateTokenLength / cherry-studio 压缩管线思想）。
+"""对话上下文压缩。
 
 历史消息超过阈值时，把最旧的一部分压缩为摘要注入 system，
 只保留最近 N 条原文，避免上下文无限膨胀。
-无 LLM 时降级为预算感知的规则截断（cannonball）。
+无 LLM 时降级为预算感知的规则截断。
 
-预算划分（anything-llm cannonball）：
+预算划分：
 - system 部分占 15% / history 占 15% / user（当前问题）占 70%。
-- history 超预算时从中间双向删（cannonball），优先保留最近 3 条。
-token 估值用 NextChat estimateTokenLength（ASCII 0.25/其他 0.5/CJK 1.5），零依赖。
+- history 超预算时从中间双向删，优先保留最近 3 条。
+token 估值按字符级估算（ASCII 0.25/其他 0.5/CJK 1.5），零依赖。
 
-工具对原子化（cherry-studio janitor groupIntoTurns）：
+工具对原子化：
 - 压缩切分只在 turn 边界发生，永不拆散 assistant+tool_calls+tool results 原子对；
 - 纯对话（无 tool_calls）退化为保留 assistant+user 消息对完整性。
 """
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 COMPRESS_THRESHOLD = 24  # 超过此条数触发压缩
 COMPRESS_KEEP = 14       # 压缩后保留的最近消息条数
 
-# 15/15/70 token 预算划分（anything-llm cannonball）
+# 15/15/70 token 预算划分
 SYSTEM_BUDGET_RATIO = 0.15
 HISTORY_BUDGET_RATIO = 0.15
 USER_BUDGET_RATIO = 0.70
@@ -48,7 +48,7 @@ def _char_est(ch: str) -> float:
 
 
 def estimate_tokens(text: str) -> float:
-    """字符级 token 估值（升级自 NextChat estimateTokenLength）。
+    """字符级 token 估值。
 
     ASCII 字母按 0.25、其他 ASCII 按 0.5、CJK 及其他 Unicode 按 1.5 估算。
     零依赖，足够用于 15/15/70 预算划分与截断决策。
@@ -57,9 +57,8 @@ def estimate_tokens(text: str) -> float:
 
 
 def _cannonball(text: str, target_tokens: float | None = None, keep_ratio: float = 0.4) -> str:
-    """AnythingLLM Cannonball 中部截断：保留首尾、删中间，双向往外扩。
+    """中部截断：保留首尾、删中间，双向往外扩。
 
-    升级自 anything-llm cannonball：
     - target_tokens 给定时按字符级估值左右各占一半预算双向往外扩，
       确保截断结果塞进目标预算（预算感知）；
     - 未给定时退化到旧行为（按字符长度 keep_ratio 比例截断）。
@@ -100,7 +99,7 @@ def _cannonball(text: str, target_tokens: float | None = None, keep_ratio: float
 
 
 def allocate_budget(context_window: int = DEFAULT_CONTEXT_WINDOW) -> tuple[int, int, int]:
-    """15/15/70 token 预算划分（anything-llm cannonball）。
+    """15/15/70 token 预算划分。
 
     返回 (system, history, user) 三份预算，分别占窗口的 15% / 15% / 70%。
     """
@@ -111,9 +110,9 @@ def allocate_budget(context_window: int = DEFAULT_CONTEXT_WINDOW) -> tuple[int, 
 
 
 def trim_history(history: list[dict], history_budget: int) -> list[dict]:
-    """history 超预算时从中间双向删（cannonball），优先保留最近 3 条。
+    """history 超预算时从中间双向删，优先保留最近 3 条。
 
-    升级自 anything-llm messageArrayCompressor 的 compressedHistory 分支：
+    压缩策略：
     - 从最近往回遍历，未超预算则整条保留；
     - 超预算时：最近 PRESERVE_RECENT 条 cannonball 压缩以塞进预算
       （每条至多占 history 预算一半左右，超出则丢弃）；
@@ -125,7 +124,7 @@ def trim_history(history: list[dict], history_budget: int) -> list[dict]:
     if history_budget <= 0:
         return []
 
-    max_component = history_budget / 2.2  # anything-llm 单条至多 ~45% history 预算
+    max_component = history_budget / 2.2  # 单条至多 ~45% history 预算
     recent = min(PRESERVE_RECENT, len(history))
     kept: list[dict] = []
     used = 0.0
@@ -156,12 +155,12 @@ def trim_history(history: list[dict], history_budget: int) -> list[dict]:
 
 
 def trim_to_budget(text: str, budget: float) -> str:
-    """把任意文本（system prompt / 用户消息）压缩进预算（cannonball，中间双向删）。"""
+    """把任意文本（system prompt / 用户消息）压缩进预算（中间双向删）。"""
     return _cannonball(text, target_tokens=budget)
 
 
 def group_turns(messages: list[dict]) -> list[tuple[int, int]]:
-    """把扁平消息数组按原子 turn 分组（移植自 cherry-studio janitor groupIntoTurns）。
+    """把扁平消息数组按原子 turn 分组。
 
     分组规则：
     - assistant 带 tool_calls → 与后续全部 tool 结果合并为一个原子 turn；
@@ -200,7 +199,7 @@ def _turn_split_index(messages: list[dict], keep_messages: int) -> int:
     """在 turn 边界上确定保留起点索引（旧→新），保证不拆散工具对/问答对。
 
     group_turns 原子分组后，从最近往回累计消息数，覆盖到 keep_messages 即停，
-    返回第一个被保留 turn 的 startIndex（cherry-studio Janitor.evaluateBudget）。
+    返回第一个被保留 turn 的 startIndex。
     返回 0 表示全部保留（无可压缩的旧段）。
     """
     turns = group_turns(messages)
@@ -219,7 +218,7 @@ def slice_recent_turns(
 ) -> list[dict]:
     """保留最近 keep_messages 条消息，但切分只在 turn 边界（不拆散工具对/问答对）。
 
-    基于 group_turns 原子 turn 分组（cherry-studio janitor）：从最近往回累计，
+    基于 group_turns 原子 turn 分组：从最近往回累计，
     覆盖到 keep_messages 即停，返回其后的整段（原顺序）。不修改入参。
     返回的列表可能比 keep_messages 略多（一个原子 turn 内不中途拆开）。
     """
@@ -234,7 +233,7 @@ async def compress_history(
     if len(messages) <= COMPRESS_THRESHOLD:
         return None
 
-    # 在 turn 边界上切分（cherry-studio janitor groupIntoTurns）：
+    # 在 turn 边界上切分：
     # 摘要覆盖旧段、保留最近段，切分永不拆散工具对/问答对
     split = _turn_split_index(messages, COMPRESS_KEEP)
     if split <= 0:
@@ -256,5 +255,5 @@ async def compress_history(
         except Exception as e:  # noqa: BLE001
             logger.warning("对话压缩失败，降级 Cannonball: %s", e)
 
-    # 无 LLM / 失败：预算感知 Cannonball 保首尾截断（比纯丢弃保留更多信息）
+    # 无 LLM / 失败：预算感知保首尾截断（比纯丢弃保留更多信息）
     return "[早期对话已压缩] " + _cannonball(text)

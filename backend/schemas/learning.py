@@ -29,14 +29,3 @@ class InterventionDecisionRequest(BaseModel):
     approved: bool
     action: Literal["approved", "rejected", "deferred", "undone"] | None = None
     reason: str = ""
-
-
-class LearningEventView(BaseModel):
-    id: int
-    event_id: str
-    event_type: str
-    aggregate_type: str
-    aggregate_id: str
-    payload: dict[str, Any]
-    caused_by: str
-    created_at: str | None

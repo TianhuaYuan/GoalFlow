@@ -1,10 +1,9 @@
 import { memo } from 'react'
 
 /* ---------- context-ring（token 用量圆环） ----------
- * 精简自 hermes-webui static/ui.js _syncCtxIndicator（MIT）：
  * SVG 双圆环（r=9.75，周长 ≈61.26），stroke-dashoffset 动画揭示用量百分比，
  * >50% 起 warn / >75% 起 danger 阈值变色，中央显示百分比。
- * 口径继承 hermes #1436：用"当次 prompt tokens"而非累计 input_tokens（跨轮 >100%）。 */
+ * 口径：用"当次 prompt tokens"而非累计 input_tokens（跨轮 >100%）。（MIT） */
 
 const R = 9.75
 const CIRC = 2 * Math.PI * R // ≈ 61.26

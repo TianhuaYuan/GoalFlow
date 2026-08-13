@@ -14,7 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from core.database import Base
 from core.workspace import WorkspaceScopedMixin
 
-# provider_type 预设（Cherry Studio/NextChat 同款思路：预设地址，用户只填 key/模型）
+# provider_type 预设：预置地址，用户只填 key/模型
 PROVIDER_PRESETS: dict[str, dict] = {
     "deepseek": {"base_url": "https://api.deepseek.com/v1", "needs_key": True, "label": "DeepSeek"},
     "openai": {"base_url": "https://api.openai.com/v1", "needs_key": True, "label": "OpenAI"},
@@ -40,7 +40,7 @@ class LLMProvider(WorkspaceScopedMixin, Base):
 
     @property
     def masked_key(self) -> str:
-        """API key 打码（cherry-studio 设计：接口只回 masked，明文只在服务端）。"""
+        """API key 打码：接口只回 masked，明文只在服务端。"""
         k = self.api_key or ""
         if not k:
             return ""

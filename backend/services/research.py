@@ -10,8 +10,8 @@ sources 为真实搜索来源（[{title, url}]），搜索未启用/失败时为
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
 import re
 from html.parser import HTMLParser
@@ -52,18 +52,6 @@ _RESEARCH_PROMPT_WITH_SOURCES = """你是学习方向规划专家。用户想学
 只输出 JSON：
 {{"summary": "方向总览一句话", "directions": [{{"name": "子方向", "description": "一句话", "resources": [{{"title": "资源名", "platform": "平台/出版社", "url": "真实URL或空"}}]}}], "order_advice": "学习顺序建议"}}
 """
-
-
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
 
 
 def _template_research(topic: str) -> dict:
@@ -211,7 +199,7 @@ async def _llm_research(topic: str, llm_client: LLMClient | None, prompt: str) -
             ],
             temperature=0.6,
         )
-        data = _extract_json(content)
+        data = extract_json_object(content)
         if data.get("directions"):
             return data
         return None

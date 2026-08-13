@@ -23,4 +23,6 @@ class TransferAttempt(WorkspaceScopedMixin, Base):
     user_answer: Mapped[str] = mapped_column(Text, default="")
     score: Mapped[float] = mapped_column(Float, default=0.0)  # 0-1，迁移得分
     evaluated_by: Mapped[str] = mapped_column(String(16), default="llm")
+    feedback: Mapped[str] = mapped_column(Text, default="")
+    evidence_failures: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -47,8 +47,9 @@ async def test_complete_onboarding_creates_profile_and_target(client):
     assert "AI Agent" in targets["targets"][0]["title"]
 
     # provider 已被激活
-    active = (await client.get("/api/llm/active")).json()
-    assert active["provider"]["id"] == provider_id
+    listing = (await client.get("/api/llm/providers")).json()
+    active = [p for p in listing["providers"] if p["is_active"]]
+    assert [p["id"] for p in active] == [provider_id]
 
     # 状态变为已完成
     status = (await client.get("/api/onboarding/status")).json()
@@ -83,12 +84,12 @@ async def test_target_switch_active(client):
     active = (await client.get("/api/targets/active")).json()
     assert active["target"]["id"] == t2["id"]
 
-    # 归档 t2 并切回 t1
+    # 归档 t2 并切回 t1（重新激活通过 PUT is_active）
     await client.put(f"/api/targets/{t2['id']}", json={"status": "archived", "is_active": False})
     targets = (await client.get("/api/targets")).json()
     t1 = next(t for t in targets["targets"] if t["id"] != t2["id"])
-    activated = (await client.post(f"/api/targets/{t1['id']}/activate")).json()
-    assert activated["is_active"] is True
+    updated = (await client.put(f"/api/targets/{t1['id']}", json={"is_active": True})).json()
+    assert updated["is_active"] is True
 
     active = (await client.get("/api/targets/active")).json()
     assert active["target"]["id"] == t1["id"]

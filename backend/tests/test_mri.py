@@ -1,4 +1,4 @@
-"""M5 灵魂测试：跨概念盲区聚类（认知模式 MRI）。
+"""跨概念盲区聚类测试（认知模式 MRI）。
 
 制造多个不同 topic 的错误作答 → analyze → 聚合出盲区画像。
 无 LLM 时确定性 fallback 归到机制黑箱类。
@@ -89,26 +89,3 @@ async def test_mri_cross_concept_clustering_pure():
         "SQLAlchemy": 1,
     }
     assert bb["severity"] == 3  # 证据数 ≥3
-
-
-async def test_mri_cross_concept_clustering_endpoint(client):
-    """跨主题答错 → analyze 落库 → 认知模式端点读出跨概念模式。"""
-    for topic in ("FastAPI", "LangGraph", "SQLAlchemy"):
-        await _make_wrong(client, topic)
-    await client.post("/api/blindspots/analyze")
-
-    body = (await client.get("/api/skills/cognitive-patterns")).json()
-    patterns = body["patterns"]
-    assert isinstance(patterns, list)
-    assert len(patterns) >= 1
-    # fallback 归到 mechanism_blackbox，且跨了 ≥2 个主题
-    bb = next(p for p in patterns if p["gap_type"] == "mechanism_blackbox")
-    assert bb["cross_concept"] is True
-    assert len(bb["topics"]) >= 2
-    assert bb["evidence_count"] >= 2
-
-
-async def test_mri_cross_concept_clustering_empty(client):
-    """没有盲区画像时，认知模式端点返回空列表。"""
-    body = (await client.get("/api/skills/cognitive-patterns")).json()
-    assert body["patterns"] == []

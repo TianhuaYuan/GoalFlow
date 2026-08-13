@@ -11,15 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_db
 from models.blindspot import BlindspotProfile
 from models.fsrs import FsrsCard
-from models.provider import LLMProvider
 from schemas.feynman import FeynmanEvaluate
 from services.adaptive import apply_adaptive
 from services.feynman_evaluator import evaluate_feynman
 from services.fsrs_service import utc_now
 from services.gated_schedule import gated_next_due, is_near_verbatim
-from services.llm.client import LLMClient
+from services.llm.client import get_llm_client
 from services.llm.usage import record_usage
 from services.learning_loop import record_learning_event
+from services.mri import GAP_CATEGORIES
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +29,7 @@ router = APIRouter(prefix="/feynman")
 @router.post("/evaluate")
 async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
     """评估讲回去：得分 + 缺口标签 + 掌握度联动。"""
-    llm_client: LLMClient | None = None
-    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
+    llm_client = await get_llm_client(db)
 
     feynman = await evaluate_feynman(body.topic, body.explanation, llm_client)
 
@@ -52,8 +48,6 @@ async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
             await db.execute(select(BlindspotProfile).where(BlindspotProfile.pattern_type == gap_key))
         ).scalars().first()
         if existing is None:
-            from services.mri import GAP_CATEGORIES
-
             cat = next((g for g in GAP_CATEGORIES if g["key"] == gap_key), None)
             if cat is not None:
                 db.add(
@@ -74,7 +68,7 @@ async def evaluate(body: FeynmanEvaluate, db: AsyncSession = Depends(get_db)):
         except Exception:  # noqa: BLE001
             pass
 
-    # 防回音调度（升级自 Feynman-Loop scheduling.py gated_next_due）：费曼讲回去后，
+    # 防回音调度：费曼讲回去后，
     # 若该主题已有复习卡，按理解度调度下次复习——近逐字复讲不延长间隔，
     # 过早复讲只按"已过时间 / 原间隔"比例 earned。无卡片则不新建（不污染复习队列）。
     try:

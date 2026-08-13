@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
@@ -13,6 +13,7 @@ from core.exceptions import AppError, NotFoundError
 from models.target import LearningTask
 from models.task_action import TaskAction
 from schemas.task import TaskActionRequest, TaskUpdate
+from services.fsrs_service import utc_now
 from services.learning_loop import record_learning_event
 
 router = APIRouter(prefix="/tasks")
@@ -20,14 +21,12 @@ router = APIRouter(prefix="/tasks")
 
 @router.get("")
 async def list_tasks(
-    request: Request,
     on_date: date | None = None,
     status: str | None = None,
     plan_id: int | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    actor = getattr(getattr(request, "state", None), "actor", None)
-    workspace_id = actor.workspace_id if actor else 1
+    workspace_id = 1
     stmt = select(LearningTask).where(LearningTask.workspace_id == workspace_id)
     if on_date:
         stmt = stmt.where(LearningTask.scheduled_date == on_date)
@@ -42,11 +41,10 @@ async def list_tasks(
 
 
 @router.get("/today")
-async def today_tasks(request: Request, db: AsyncSession = Depends(get_db)):
+async def today_tasks(db: AsyncSession = Depends(get_db)):
     """今日任务（含昨日未完成的汇总，便于打卡页展示）。"""
     today = date.today()
-    actor = getattr(request.state, "actor", None)
-    workspace_id = actor.workspace_id if actor else 1
+    workspace_id = 1
     result = await db.execute(
         select(LearningTask).where(LearningTask.workspace_id == workspace_id)
         .where(
@@ -61,16 +59,15 @@ async def today_tasks(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.put("/{task_id}")
-async def update_task(task_id: int, body: TaskUpdate, request: Request, db: AsyncSession = Depends(get_db)):
-    actor = getattr(request.state, "actor", None)
-    workspace_id = actor.workspace_id if actor else 1
+async def update_task(task_id: int, body: TaskUpdate, db: AsyncSession = Depends(get_db)):
+    workspace_id = 1
     task = await db.scalar(select(LearningTask).where(LearningTask.id == task_id, LearningTask.workspace_id == workspace_id))
     if task is None:
         raise NotFoundError("任务不存在")
     task.status = body.status
     if body.scheduled_date is not None:
         task.scheduled_date = body.scheduled_date
-    task.completed_at = datetime.now() if body.status == "done" else None
+    task.completed_at = utc_now() if body.status == "done" else None
     if body.status == "done":
         await record_learning_event(
             db,
@@ -88,8 +85,7 @@ async def update_task(task_id: int, body: TaskUpdate, request: Request, db: Asyn
 
 @router.post("/{task_id}/actions")
 async def act_on_task(task_id: int, body: TaskActionRequest, request: Request, db: AsyncSession = Depends(get_db)):
-    actor = getattr(request.state, "actor", None)
-    workspace_id = actor.workspace_id if actor else 1
+    workspace_id = 1
     task = await db.scalar(select(LearningTask).where(LearningTask.id == task_id, LearningTask.workspace_id == workspace_id))
     if task is None:
         raise NotFoundError("task not found")
@@ -105,7 +101,7 @@ async def act_on_task(task_id: int, body: TaskActionRequest, request: Request, d
         task.scheduled_date = body.scheduled_date or (task.scheduled_date or date.today())
     else:
         task.status = transitions[body.action]
-        task.completed_at = datetime.now() if task.status == "done" else None
+        task.completed_at = utc_now() if task.status == "done" else None
     action = TaskAction(
         workspace_id=workspace_id,
         task_id=task.id,

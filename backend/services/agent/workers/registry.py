@@ -1,4 +1,4 @@
-"""Worker 注册表 + intent → worker 映射（决策点单一来源）。
+"""Worker 注册表 + intent → worker 映射。
 
 INTENT_PLAN：intent → {workers 并行 fan-out, gate?}
 - gate="plan_approve" 时 aggregate 后走 plan_gate 打断（人类在环审批）

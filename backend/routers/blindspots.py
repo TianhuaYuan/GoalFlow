@@ -11,10 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_db
 from core.exceptions import NotFoundError
 from models.blindspot import BlindspotProfile
-from models.provider import LLMProvider
 from models.transfer import TransferAttempt
 from schemas.transfer import TransferAnswer
-from services.llm.client import LLMClient
+from services.llm.client import get_llm_client
 from services.mri import profile_to_dict, run_mri
 from services.transfer import (
     TRANSFER_GATE,
@@ -40,11 +39,7 @@ async def list_blindspots(db: AsyncSession = Depends(get_db)):
 @router.post("/analyze")
 async def analyze(db: AsyncSession = Depends(get_db)):
     """运行 MRI：跨概念聚类系统性错误，生成/更新盲区画像。"""
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
+    llm_client = await get_llm_client(db)
 
     profiles = await run_mri(db, llm_client)
     return {"profiles": profiles, "used_llm": llm_client is not None, "count": len(profiles)}
@@ -54,17 +49,13 @@ async def analyze(db: AsyncSession = Depends(get_db)):
 async def transfer_probe(blindspot_id: int, db: AsyncSession = Depends(get_db)):
     """迁移探针（飞轮第④步）：为盲区生成一道新场景应用题。
 
-    门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时
+    门控：费曼理解度 <0.6 时
     返回提示不测迁移（gated=true，question 为复习提示）。
     """
     blindspot = await db.get(BlindspotProfile, blindspot_id)
     if blindspot is None:
         raise NotFoundError("盲区不存在")
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
+    llm_client = await get_llm_client(db)
     understanding = await blindspot_understanding(db, blindspot)
     gated = understanding is not None and understanding < TRANSFER_GATE
     question = await generate_probe(db, blindspot, llm_client, understanding=understanding)
@@ -82,11 +73,7 @@ async def transfer_answer(blindspot_id: int, body: TransferAnswer, db: AsyncSess
     blindspot = await db.get(BlindspotProfile, blindspot_id)
     if blindspot is None:
         raise NotFoundError("盲区不存在")
-    llm_client: LLMClient | None = None
-    provider_result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = provider_result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
+    llm_client = await get_llm_client(db)
 
     attempt = await grade_probe(db, blindspot, body.question, body.user_answer, llm_client)
     return {

@@ -1,6 +1,6 @@
-"""LangGraph checkpoint 持久化（自建，唯一自研块）。
+"""LangGraph checkpoint 持久化。
 
-cr-agent 无 checkpoint / human-in-the-loop，本模块自建：
+设计要点：
 - 独立 checkpoints.db（AsyncSqliteSaver 自管表），与 app.db 的 Base.metadata /
   conftest drop_all 零交互，测试隔离靠 CORTEX_DATA_DIR 临时目录
 - 长生命周期单例：持久 aiosqlite 连接 + setup() 建表（`from_conn_string` 是

@@ -1,17 +1,16 @@
 """费曼讲回去评估（文字 V1，证据化评分）。
 
-借鉴 Feynman-Loop：LLM 只产出得分点（每点带讲解原文逐字引用），
+LLM 只产出得分点（每点带讲解原文逐字引用），
 总分由代码计算；同时标注暴露的费曼缺口（7 类，与 MRI 标签体系一致）。
-未命中的得分点回灌 probe 追问（设计自 Feynman-Loop loop.py fold_verdicts：
-缺口永远以追问形态呈现，绝不给缺失事实原文，防学习者照着答案游戏化复读）。
+未命中的得分点回灌 probe 追问：
+缺口永远以追问形态呈现，绝不给缺失事实原文，防学习者照着答案游戏化复读。
 无 LLM 时中性评估（提示配置 provider）。
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
-import re
 from dataclasses import dataclass, field
 
 from services.llm.client import LLMClient
@@ -45,7 +44,7 @@ class FeynmanResult:
 
 
 def _build_probe(point: dict) -> str:
-    """面向缺口追问（设计自 Feynman-Loop fold_verdicts：缺口以追问形态出现，永不给答案原文）。
+    """面向缺口追问（缺口以追问形态出现，永不给答案原文）。
 
     LLM 返回的 probe 优先；缺省用确定性模板——换个角度/例子再讲，不泄露缺失事实，
     防止学习者照着答案原文复读（游戏化）。
@@ -62,18 +61,6 @@ def _score_from_points(points: list[dict]) -> float:
     if total_max <= 0:
         return 0.0
     return sum(float(p.get("score", 0)) for p in points) / total_max
-
-
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
 
 
 async def evaluate_feynman(
@@ -97,7 +84,7 @@ async def evaluate_feynman(
                 ],
                 temperature=0,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
             points = data.get("score_points", [])
             gap_types = [g for g in data.get("gap_types", []) if g]
             if points:

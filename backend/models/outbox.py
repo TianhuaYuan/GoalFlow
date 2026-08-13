@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, Integer, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
-from models.mixins import WorkspaceScopedMixin
+from core.workspace import WorkspaceScopedMixin
 
 
 class OutboxMessage(WorkspaceScopedMixin, Base):

@@ -44,8 +44,11 @@ async def test_transfer_answer_and_progress(client):
 
 async def test_transfer_probe_with_llm(client, monkeypatch):
     """有 LLM：迁移判卷走证据化评分。"""
+    # 先无 LLM 造盲区（模板出题），避免 FakeLLM 泄漏到 quiz/generate 影响题目生成
+    bid = await _make_blindspot(client)
+
     from tests.fakes import FakeLLMClient
-    import routers.blindspots as bs_router
+    import services.llm.client as llm_client_svc
 
     eval_json = (
         '{"score_points": [{"point": "应用了盲区教训", "quote": "边界条件", "score": 1, "max": 1},'
@@ -58,13 +61,12 @@ async def test_transfer_probe_with_llm(client, monkeypatch):
         return eval_json, LLMUsage(prompt_tokens=20, completion_tokens=10)
 
     monkeypatch.setattr(FakeLLMClient, "chat", fake_chat)
-    monkeypatch.setattr(bs_router, "LLMClient", FakeLLMClient)
+    monkeypatch.setattr(llm_client_svc, "LLMClient", FakeLLMClient)
     await client.post(
         "/api/llm/providers",
         json={"name": "Fake", "provider_type": "ollama", "model": "m", "is_active": True},
     )
 
-    bid = await _make_blindspot(client)
     probe = (await client.post(f"/api/blindspots/{bid}/probe")).json()
     ans = await client.post(
         f"/api/blindspots/{bid}/answer",

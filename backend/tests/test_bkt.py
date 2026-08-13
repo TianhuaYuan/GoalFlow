@@ -1,6 +1,6 @@
 """BKT（贝叶斯知识追踪）掌握度更新测试：BKTUpdate 纯函数 + apply_adaptive 集成。
 
-BKTUpdate 移植自 tutor-mcp algorithms/bkt.go（来源标注见 services/bkt.py 模块 docstring）。
+BKTUpdate：贝叶斯后验更新（掌握度先验 + 对错 → 后验）。
 集成部分沿用 API 客户端夹具（模板选择题答案为 B，选 B 对、选 A 错）。
 """
 

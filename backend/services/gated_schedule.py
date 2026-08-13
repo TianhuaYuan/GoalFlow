@@ -1,4 +1,4 @@
-"""防回音复习调度（升级自 Feynman-Loop scheduling.py + loop.py 的可复制算法）。
+"""防回音复习调度。
 
 两个核心算法：
 
@@ -32,7 +32,7 @@ def _utc_now() -> datetime:
 def compute_next_due(understanding_level: float, *, now: datetime | None = None) -> datetime:
     """由理解度线性推算下次复习时间：u=0 → 1 天（尽快重学），u=1 → 30 天（懂了，放远点）。
 
-    升级自 Feynman-Loop scheduling.py。双向力都在：时间总把你拉回来，理解度决定多久。
+    双向力都在：时间总把你拉回来，理解度决定多久。
     """
     now = now or _utc_now()
     u = max(0.0, min(1.0, understanding_level))  # 收敛进 [0, 1]
@@ -48,7 +48,7 @@ def gated_next_due(
     prior_next_due: datetime | None,
     rehearsed: bool = False,
 ) -> datetime:
-    """防回音 next_due（升级自 Feynman-Loop scheduling.py）。
+    """防回音 next_due。
 
     间隔增长按已过时间比例 earned：过早复讲只放大实际过掉的那部分原间隔；
     收缩立即生效；首次复习（无历史）拿满分数间隔；rehearsed（近逐字复读）永不延长。
@@ -73,7 +73,7 @@ def gated_next_due(
 
 
 def is_near_verbatim(a: str | None, b: str | None) -> bool:
-    """近逐字重复检测（升级自 Feynman-Loop loop.py）：字符相似度 ≥0.85 判为复读。
+    """近逐字重复检测：字符相似度 ≥0.85 判为复读。
 
     刻意用字符相似而非语义相似：换表达证明理解（正是我们想要的），
     只有照抄自己旧话才是 echo。None 视为不相似。

@@ -1,17 +1,17 @@
-"""迁移探针服务（Feynman-Loop TransferProbe 设计）。
+"""迁移探针服务。
 
 ① 生成：基于盲区画像，让 LLM 出一个"换了应用场景"的新题。
-   门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时，
-   探针返回提示不测迁移——基础复述不过关，测迁移没有意义（Decision 12）。
+   门控：费曼理解度 <0.6 时，
+   探针返回提示不测迁移——基础复述不过关，测迁移没有意义。
 ② 判卷：证据化评分（复用 quiz_grader），判断是否应用了盲区教训。
-③ 弱链重排（升级自 Feynman-Loop loop.py record_transfer_result）：迁移得分弱时，
+③ 弱链重排：迁移得分弱时，
    按 min(理解度, 迁移得分) 作为有效理解度把复习 due 拉近——弱者决定下次复习时机。
 ④ 记录 TransferAttempt，多次复测形成改善曲线。
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
 import re
 
@@ -29,9 +29,9 @@ from services.quiz_grader import verify_quotes
 
 logger = logging.getLogger(__name__)
 
-# 迁移门控（升级自 Feynman-Loop loop.py）：理解度 <0.6 不测迁移，先回炉复述。
+# 迁移门控：理解度 <0.6 不测迁移，先回炉复述。
 TRANSFER_GATE = 0.6
-# 弱链门槛（升级自 Feynman-Loop loop.py REMEDIATION_GATE）：迁移得分 <0.6 视为弱，按弱链重排复习 due。
+# 弱链门槛：迁移得分 <0.6 视为弱，按弱链重排复习 due。
 REMEDIATION_GATE = 0.6
 
 
@@ -49,7 +49,7 @@ def _blindspot_topics(blindspot: BlindspotProfile) -> set[str]:
 async def blindspot_understanding(db: AsyncSession, blindspot: BlindspotProfile) -> float | None:
     """盲区相关主题的费曼理解度：最新一次 feynman 评估得分，多主题取最高。
 
-    与 Feynman-Loop Decision 12 一致：迁移门控看的是"能否复述"（讲回去评估），
+    迁移门控看的是"能否复述"（讲回去评估），
     而非选择题答对率——选择题答错不代表不会复述，所以不据此拦截。
     无 feynman 记录返回 None（没有复述证据就不拦截）。
     """
@@ -84,7 +84,7 @@ async def _pull_weak_link_cards(
     *,
     understanding: float | None,
 ) -> int:
-    """弱链重排（升级自 Feynman-Loop loop.py record_transfer_result）。
+    """弱链重排。
 
     迁移弱时，以 min(理解度, 迁移得分) 为有效理解度把相关主题复习卡 due 拉近——
     弱者决定下次复习时机。只提前不延后（FSRS 的 due 是上界，尊重其语义）。
@@ -123,18 +123,6 @@ _GRADE_PROMPT = """判断用户的迁移应用题作答是否应用了「{blinds
 """
 
 
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
-
-
 async def generate_probe(
     db: AsyncSession,
     blindspot: BlindspotProfile,
@@ -144,7 +132,7 @@ async def generate_probe(
 ) -> str:
     """生成一道迁移应用题（新场景）。无 LLM 时模板。
 
-    门控（升级自 Feynman-Loop loop.py TRANSFER_GATE）：费曼理解度 <0.6 时返回提示
+    门控：费曼理解度 <0.6 时返回提示
     （先回炉复述，不测迁移）。`understanding` 可由调用方预取复用；不传则内部查询。
     """
     if understanding is None:
@@ -167,7 +155,7 @@ async def generate_probe(
                 ],
                 temperature=0.7,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
             q = str(data.get("question", ""))
             if q:
                 return q
@@ -203,7 +191,7 @@ async def grade_probe(
                 ],
                 temperature=0,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
             points = data.get("score_points", [])
             if points:
                 points, failures = verify_quotes(points, user_answer)
@@ -214,7 +202,7 @@ async def grade_probe(
         except Exception as e:  # noqa: BLE001
             logger.warning("迁移判卷失败: %s", e)
 
-    # 弱链重排（升级自 Feynman-Loop record_transfer_result）：真实评分且迁移弱时，
+    # 弱链重排：真实评分且迁移弱时，
     # 按 min(理解度, 迁移得分) 把相关主题复习卡 due 拉近。中性 0.5（无 LLM）不驱动调度。
     if score < REMEDIATION_GATE and evaluated_by == "llm":
         try:
@@ -229,11 +217,10 @@ async def grade_probe(
         user_answer=user_answer,
         score=score,
         evaluated_by=evaluated_by,
+        feedback=feedback,
+        evidence_failures=failures,
     )
     db.add(attempt)
     await db.commit()
     await db.refresh(attempt)
-
-    attempt.feedback = feedback  # 附加展示字段（不入库）
-    attempt.evidence_failures = failures
     return attempt

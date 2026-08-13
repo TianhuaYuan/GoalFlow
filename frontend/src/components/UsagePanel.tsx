@@ -31,7 +31,7 @@ const TOOLTIP_STYLE: CSSProperties = {
 }
 
 /* Treemap 默认内容：根（depth 0）透明底不描边；叶子按色板着色 + 主题名。
-   设计自 recharts 内置 content（规避根节点白描边与主题冲突）。 */
+   规避根节点白描边与主题冲突。 */
 interface TreemapCellProps extends TreemapNode {
   colors: string[]
   textColor: string
@@ -149,7 +149,7 @@ export default function UsagePanel({ usage }: Props) {
               />
             </ResponsiveContainer>
           </div>
-          {/* 分类 token 进度条（精简自 lobe-chat TokenProgress） */}
+          {/* 分类 token 进度条 */}
           <TokenProgress
             data={usage.by_feature.map((f, i) => ({
               id: f.feature,
@@ -175,7 +175,7 @@ export default function UsagePanel({ usage }: Props) {
           </div>
           {usage.budget > 0 ? (
             <>
-              {/* context-ring + 数字滚动（精简自 hermes-webui _syncCtxIndicator / lobe-chat AnimatedNumber） */}
+              {/* context-ring + 数字滚动 */}
               <div className="usage-ring-row">
                 <ContextRing percent={usedPct} hint="预算已用" />
                 <div className="usage-ring-stat">

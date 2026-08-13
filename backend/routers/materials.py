@@ -12,10 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_db
 from core.exceptions import NotFoundError
 from models.material import Material
-from models.provider import LLMProvider
 from schemas.material import MaterialFavorite, MaterialFeedback, MaterialGenerate, MaterialImport
 from services.learning_loop import record_learning_event
-from services.llm.client import LLMClient
+from services.llm.client import get_llm_client
 from services.llm.usage import record_usage
 from services.material_generator import generate_material
 from services.rag.index import delete_document, index_document, search
@@ -23,14 +22,6 @@ from services.uploaded_materials import import_upload_as_material
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/materials")
-
-
-async def _get_llm_client(db: AsyncSession) -> LLMClient | None:
-    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = result.scalars().first()
-    if provider is None:
-        return None
-    return LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
 
 
 async def _publish_material_event(db: AsyncSession, material: Material) -> None:
@@ -54,7 +45,7 @@ async def list_materials(favorite_only: bool = False, db: AsyncSession = Depends
 
 @router.post("/generate")
 async def generate(body: MaterialGenerate, db: AsyncSession = Depends(get_db)):
-    llm_client = await _get_llm_client(db)
+    llm_client = await get_llm_client(db)
     data = await generate_material(body.topic, llm_client)
     content_hash = hashlib.sha256(f"{body.topic}|{data['title']}".encode()).hexdigest()
     sources = data.get("sources") or []

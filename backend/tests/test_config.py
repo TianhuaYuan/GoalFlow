@@ -1,25 +1,23 @@
 from pathlib import Path
 
-import pytest
 
-
-def test_web_mode_requires_explicit_data_dir(monkeypatch, tmp_path):
+def test_local_mode_data_dir(tmp_path, monkeypatch):
+    """本地模式：CORTEX_DATA_DIR 覆盖数据根目录，ensure_dirs 建齐子目录。"""
     from core.config import Settings
 
-    monkeypatch.setenv("CORTEX_APP_ENV", "web_private")
     monkeypatch.setenv("CORTEX_DATA_DIR", str(tmp_path / "cortex-data"))
-    monkeypatch.setenv("CORTEX_AUTH_SECRET", "test-only-secret-that-is-long-enough")
     configured = Settings()
-    assert configured.app_env == "web_private"
+    assert configured.app_env == "local"
     assert configured.data_dir == Path(tmp_path / "cortex-data")
     configured.ensure_dirs()
     assert configured.data_dir.joinpath("data").is_dir()
+    assert configured.data_dir.joinpath("knowledge", "index").is_dir()
 
 
-def test_web_mode_without_data_dir_fails(monkeypatch):
+def test_database_url_defaults_to_sqlite(tmp_path, monkeypatch):
+    """本地模式默认 SQLite 数据文件位于 {data_dir}/data/app.db。"""
     from core.config import Settings
 
-    monkeypatch.setenv("CORTEX_APP_ENV", "web_private")
-    monkeypatch.delenv("CORTEX_DATA_DIR", raising=False)
-    with pytest.raises(RuntimeError, match="CORTEX_DATA_DIR"):
-        Settings().ensure_dirs()
+    monkeypatch.setenv("CORTEX_DATA_DIR", str(tmp_path))
+    configured = Settings()
+    assert configured.database_url == f"sqlite+aiosqlite:///{(tmp_path / 'data' / 'app.db').as_posix()}"

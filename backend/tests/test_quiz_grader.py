@@ -1,6 +1,5 @@
 """判卷 scry 确定性 Grader 测试：字符归一化管线 / 等价组 / 忽略词 / levenshtein 近误判定。
 
-移植自 scry grading.rs（vendor/learning/scry/crates/memory-engine-core/src/grading.rs）：
 - 归一化：NFKD 去组合符 + 小写 + 非字母数字→空格 + 等价组整词替换 + 忽略词剔除
 - 近误：levenshtein ≤ near_miss_threshold（≤4→0, 5-8→1, ≥9→2）
 """
@@ -27,7 +26,6 @@ def test_normalize_answer_lowercases_and_strips_punctuation():
 
 
 def test_normalize_answer_strips_diacritics_via_nfkd():
-    # 移植自 scry：exact_grading_strips_diacritics_like_the_typescript_oracle
     assert normalize_answer("crédō") == "credo"
 
 
@@ -59,7 +57,6 @@ def test_normalize_answer_empty_safe():
 
 
 def test_answers_match_exact_case_punctuation_whitespace_insensitive():
-    # 移植自 scry：mcq_grading_is_case_and_punctuation_insensitive
     for submission in ["charlie", "Charlie", "  CHARLIE ", "charlie!", "charlie,"]:
         assert answers_match(submission, "Charlie") == "exact", submission
 
@@ -69,7 +66,6 @@ def test_answers_match_exact_multiple_accepted():
 
 
 def test_answers_match_exact_with_equivalence_and_ignored():
-    # 移植自 scry：exact_grading_handles_equivalence_ignored_tokens_and_near_misses
     assert (
         answers_match(
             "Please glory to you oh lord",
@@ -127,7 +123,6 @@ def test_code_grade_choice_letter_fast_path_unchanged():
 
 
 def test_code_grade_choice_typed_option_text_grades_correct():
-    # 移植自 scry：mcq_grading_is_case_and_punctuation_insensitive
     q = _choice()
     for submission in ["charlie", "Charlie", "  CHARLIE ", "charlie!", "charlie,"]:
         result = _code_grade(q, submission)

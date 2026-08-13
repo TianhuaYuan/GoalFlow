@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -10,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.exceptions import AppError, NotFoundError
-from core.url_policy import validate_provider_url
 from models.provider import PROVIDER_PRESETS, LLMProvider
 from schemas.llm import ProviderCreate, ProviderUpdate, TestResult
 from services.llm.client import LLMClient
@@ -20,6 +20,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/llm")
 
 
+def _validate_base_url(value: str) -> str:
+    """校验 Provider URL 为 http(s) 且非空（本地模式基础校验）。"""
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise AppError("Provider URL must be an http(s) URL", status_code=400, error_code="invalid_provider_url")
+    return value.rstrip("/")
+
+
 async def _deactivate_others(db: AsyncSession, keep_id: int) -> None:
     """激活单选：把其他 provider 的 is_active 置 False。"""
     result = await db.execute(select(LLMProvider).where(LLMProvider.id != keep_id))
@@ -27,25 +35,10 @@ async def _deactivate_others(db: AsyncSession, keep_id: int) -> None:
         p.is_active = False
 
 
-@router.get("/presets")
-async def presets():
-    """provider 预设（前端向导展示可选供应商与默认地址）。"""
-    return {"presets": PROVIDER_PRESETS}
-
-
 @router.get("/providers")
 async def list_providers(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(LLMProvider).order_by(LLMProvider.created_at))
     return {"providers": [p.to_dict() for p in result.scalars()]}
-
-
-@router.get("/active")
-async def get_active(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = result.scalars().first()
-    if provider is None:
-        return {"provider": None}
-    return {"provider": provider.to_dict()}
 
 
 @router.get("/providers/{provider_id}")
@@ -64,7 +57,7 @@ async def create_provider(body: ProviderCreate, db: AsyncSession = Depends(get_d
         if preset is None:
             raise AppError(f"未知 provider_type={body.provider_type}，请提供 base_url")
         base_url = preset["base_url"]
-    base_url = validate_provider_url(base_url)
+    base_url = _validate_base_url(base_url)
 
     # 激活单选：新激活者成为唯一 active
     if body.is_active:
@@ -95,7 +88,7 @@ async def update_provider(provider_id: int, body: ProviderUpdate, db: AsyncSessi
 
     updates = body.model_dump(exclude_unset=True)
     if "base_url" in updates and updates["base_url"]:
-        updates["base_url"] = validate_provider_url(updates["base_url"])
+        updates["base_url"] = _validate_base_url(updates["base_url"])
     for key, value in updates.items():
         if key == "is_active":
             continue

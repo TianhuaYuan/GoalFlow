@@ -2,9 +2,8 @@ import { memo, useState } from 'react'
 import { useToolCallElapsed } from '../../hooks/useToolCallElapsed'
 
 /* ---------- 工具调用卡片 ----------
- * 精简自 assistant-ui packages/ui/src/components/assistant-ui/tool-fallback.tsx（MIT）：
  * 折叠卡片 = 状态图标 + 工具名 + 耗时 + args/结果/错误；Collapsible → 原生 <details>，
- * lucide 图标 → 文本 glyph，cn() → 模板字符串，Button → .btn。 */
+ * lucide 图标 → 文本 glyph，cn() → 模板字符串，Button → .btn。（MIT） */
 
 export type ToolCallStatus = 'running' | 'complete' | 'incomplete'
 

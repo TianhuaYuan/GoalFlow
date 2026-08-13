@@ -46,8 +46,7 @@ async def usage_summary(db: AsyncSession = Depends(get_db)):
     """按功能标签汇总：总 token + 各功能占比（用量面板数据源）。
 
     by_model 为 additive 明细字段（兼容既有字段）：按 provider+model 分组，
-    展示各模型 token 消耗——设计自 lobe-chat UsageCounter.accumulateLLM 的
-    byModel 分模型记账（record_usage 已带 model 维度）。
+    展示各模型 token 消耗——byModel 分模型记账（record_usage 已带 model 维度）。
     """
     rows = (
         await db.execute(

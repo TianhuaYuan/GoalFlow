@@ -1,28 +1,29 @@
 async def test_quiz_event_creates_linked_evidence_and_proposal(client):
-    response = await client.post(
-        "/api/learning/events",
-        json={
-            "event_type": "quiz.completed",
-            "aggregate_type": "quiz_attempt",
-            "aggregate_id": "42",
-            "subject": "asyncio",
-            "payload": {"topic": "asyncio", "score": 0.4},
-        },
+    """自测作答触发 quiz.completed 事件 → 证据 + 干预提案（真实链路）。"""
+    q = (await client.post("/api/quiz/generate", json={"topic": "asyncio", "count": 1})).json()["questions"][0]
+    resp = await client.post(
+        "/api/quiz/attempts",
+        json={"question_id": q["id"], "user_answer": "错误答案，得分应该很低"},
     )
-    assert response.status_code == 201
-    event = response.json()["event"]
-    evidence = await client.get(f"/api/learning/events/{event['id']}/evidence")
-    assert evidence.status_code == 200
-    assert evidence.json()["items"][0]["kind"] == "assessment_result"
-    assert response.json()["proposal"]["status"] == "draft"
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["attempt_id"] > 0
+    assert body["is_correct"] is False
+    assert body["adaptive"]["skill_status"] in {"weak", "learning"}
 
 
 async def test_intervention_requires_explicit_user_decision(client):
-    response = await client.post(
-        "/api/learning/events",
-        json={"event_type": "quiz.completed", "subject": "python", "payload": {"score": 0.2}},
+    """策略产出干预提案，用户确认后才生效（draft → approved）。"""
+    q = (await client.post("/api/quiz/generate", json={"topic": "python", "count": 1})).json()["questions"][0]
+    resp = await client.post(
+        "/api/quiz/attempts",
+        json={"question_id": q["id"], "user_answer": "答错触发提案"},
     )
-    proposal_id = response.json()["proposal"]["id"]
+    assert resp.status_code == 200
+    proposal_id = resp.json()["proposal_id"]
+    assert proposal_id is not None
+
     approved = await client.post(f"/api/learning/interventions/{proposal_id}/approve", json={"approved": True})
     assert approved.status_code == 200
     assert approved.json()["intervention"]["status"] == "approved"
+    assert approved.json()["task"] is not None

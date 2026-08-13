@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ArrowUpRight, Check, Info, LoaderCircle, RefreshCw } from 'lucide-react'
+import { Info, LoaderCircle, RefreshCw } from 'lucide-react'
 
 export function Section({ title, eyebrow, description, action, children, className = '' }: {
   title: string
@@ -40,12 +40,4 @@ export function LoadingState({ label = '正在加载' }: { label?: string }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return <div className="product-error" role="alert"><Info size={16} /><span>{message}</span>{onRetry && <button className="btn btn--sm btn--ghost" onClick={onRetry}><RefreshCw size={13} />重试</button>}</div>
-}
-
-export function LinkAction({ children, href }: { children: ReactNode; href: string }) {
-  return <a className="product-link-action" href={href}>{children}<ArrowUpRight size={14} /></a>
-}
-
-export function CheckMark({ checked }: { checked: boolean }) {
-  return <span className={`product-check${checked ? ' product-check--on' : ''}`} aria-hidden="true">{checked && <Check size={13} />}</span>
 }

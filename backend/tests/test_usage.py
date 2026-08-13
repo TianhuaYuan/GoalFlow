@@ -46,8 +46,7 @@ async def test_record_usage_dedup_by_request_id(client):
 async def test_usage_summary_by_model(client):
     """summary by_model 按模型明细（additive，兼容既有字段）。
 
-    设计自 lobe-chat UsageCounter.accumulateLLM 的 byModel 分模型记账：
-    provider+model 分组、token/cost 累加。
+    byModel 分模型记账：provider+model 分组、token/cost 累加。
     """
     from core.database import AsyncSessionLocal
     from services.llm.usage import record_usage

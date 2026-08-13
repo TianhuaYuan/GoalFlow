@@ -1,9 +1,7 @@
 import { memo } from 'react'
 
 /* ---------- token 分类进度条 ----------
- * 精简自 lobe-chat features/.../UsageDetail/TokenProgress.tsx
- * （LobeHub Community License，布局/逻辑纯搬）：多段色条 + 分类明细行。
- * Flexbox → div，antd token → CSS var。 */
+ * 多段色条 + 分类明细行；Flexbox → div，antd token → CSS var。（LobeHub Community License） */
 
 export interface TokenProgressItem {
   color: string

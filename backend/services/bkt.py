@@ -1,10 +1,10 @@
 """BKT（贝叶斯知识追踪，Bayesian Knowledge Tracing）掌握度更新。
 
-移植自 tutor-mcp algorithms/bkt.go（Arnaud Guiovanna，MIT License）。
-逐字移植 BKTUpdate 纯函数：正确/错误两分支的贝叶斯后验更新 +
+正确/错误两分支的贝叶斯后验更新 +
 (1-forget) 遗忘转移 + (1-post)*learn 学习项 + clamp(0,1)，
 含 bktEpsilon=1e-9 防 NaN（退化输入下 0/0 除法）。
 
+License：MIT（Arnaud Guiovanna）。
 参考：Corbett & Anderson 1995, "Knowledge Tracing: Modeling the
 Acquisition of Procedural Knowledge"。
 """
@@ -26,7 +26,7 @@ MIN_PRIOR = 0.1
 
 
 def _clamp(value: float, low: float, high: float) -> float:
-    """夹紧到 [low, high]，对应 bkt.go 的 clamp。"""
+    """夹紧到 [low, high]。"""
     return max(low, min(high, value))
 
 
@@ -41,7 +41,7 @@ def BKTUpdate(
 ) -> float:
     """单次观测后的 BKT 后验更新，返回新的掌握度（clamp 到 [0,1]）。
 
-    移植自 tutor-mcp algorithms/bkt.go 的 BKTUpdate。正确/错误两分支：
+    正确/错误两分支：
     - correct:    pCorrect = (1-slip)*p + guess*(1-p)
                   post = (1-slip)*p / pCorrect
     - incorrect:  pIncorrect = slip*p + (1-guess)*(1-p)

@@ -1,6 +1,5 @@
 """SQLAlchemy 异步引擎 —— SQLite + WAL + 外键。
 
-参考 ai-resume-analyzer/backend/core/database.py 的组织方式，
 按 Cortex 本地单机场景精简：单引擎、WAL 提升并发读写，外键默认开启。
 """
 

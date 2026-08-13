@@ -1,16 +1,8 @@
+"""Interview schema（从 schemas/assessment.py 拆出：assessment 已下线，interview 独立）。"""
+
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-
-
-class CreateAssessmentRequest(BaseModel):
-    subject: str = Field(min_length=1, max_length=128)
-    mode: str = Field(default="quiz", max_length=32)
-
-
-class SubmitAssessmentAnswer(BaseModel):
-    presentation_id: int
-    user_answer: str = Field(min_length=1, max_length=20000)
 
 
 class CreateInterviewRequest(BaseModel):

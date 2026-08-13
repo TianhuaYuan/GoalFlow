@@ -1,6 +1,6 @@
 """知识库向量索引（ChromaDB 本地持久化，数据不出机器）。
 
-借鉴 obsidian-knowledge-agent 的 ingest 概念：原始资料 → 结构化入库 → 可检索。
+原始资料 → 结构化入库 → 可检索。
 本地默认 ONNX embedding（all-MiniLM-L6-v2，首次运行自动下载模型到本地）。
 """
 

@@ -12,12 +12,11 @@ function errorMessage(payload: unknown, status: number): string {
 }
 
 async function request<T>(path: string, options?: RequestOptions): Promise<T> {
-  const token = localStorage.getItem('cortex-access-token')
   const controller = options?.signal ? undefined : new AbortController()
   const timeout = options?.timeoutMs ? window.setTimeout(() => controller?.abort(), options.timeoutMs) : undefined
   const { timeoutMs: _timeoutMs, idempotencyKey, ...fetchOptions } = options ?? {}
   const resp = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(fetchOptions.headers ?? {}) },
+    headers: { 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}), ...(fetchOptions.headers ?? {}) },
     signal: controller?.signal ?? fetchOptions.signal,
     ...fetchOptions,
   })
@@ -49,9 +48,6 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
   upload: <T>(path: string, body: FormData) => upload<T>(path, body),
 }
-
-export function saveAccessToken(token: string) { localStorage.setItem('cortex-access-token', token) }
-export function clearAccessToken() { localStorage.removeItem('cortex-access-token') }
 
 /* ---------- SSE 流式消费（从 ChatBox 抽出，AgentStudio 复用） ---------- */
 
@@ -89,10 +85,9 @@ function parseSSEBlock(block: string): { type: string | null; data: unknown } {
  * - 对话流：纯 `data: {json}\n\n`（type 回退 data.type）
  */
 export async function consumeSSE(path: string, opts: ConsumeSSEOptions): Promise<void> {
-  const token = localStorage.getItem('cortex-access-token')
   const resp = await fetch(`${BASE}${path}`, {
     method: opts.method ?? 'GET',
-    headers: { ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     signal: opts.signal,
   })

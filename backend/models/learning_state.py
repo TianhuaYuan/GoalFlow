@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, Float, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.database import Base
-from models.mixins import WorkspaceScopedMixin
+from core.workspace import WorkspaceScopedMixin
 
 
 class LearningStateSnapshot(WorkspaceScopedMixin, Base):

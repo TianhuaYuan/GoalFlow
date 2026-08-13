@@ -7,7 +7,6 @@ venv/
 .pytest_cache/
 .coverage
 htmlcov/
-backend/.env
 .env
 
 # Node / frontend
@@ -16,21 +15,25 @@ dist/
 dist-ssr/
 *.local
 *.tsbuildinfo
-.runtime-logs/
 
-# Cortex 本地数据（应通过 CORTEX_DATA_DIR 覆盖到 AppData；此处兜底防止误入库）
+# Cortex 本地运行时数据（由 CORTEX_DATA_DIR 指向；此处兜底防误入库）
+.runtime-data/
+.runtime-logs/
 data/
 exports/
 uploads/
+vault/
 
-# 第三方参考项目（git clone 到 vendor/，带嵌套 .git，不纳入版本控制；可随时重拉）
+# 第三方参考项目（git clone 到 vendor/，带嵌套 .git，不纳入版本控制）
 vendor/
 
-# IDE
+# 工具残留
+.workbuddy/
+.agents/
+
+# IDE / 系统
 .idea/
 .vscode/
 *.swp
-
-docs/
-.workbuddy/
-tasks/
+.DS_Store
+Thumbs.db

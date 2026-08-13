@@ -1,4 +1,4 @@
-"""学习路线生成器（tutor-mcp 思路：确定性内核 + LLM 外壳）。
+"""学习路线生成器（确定性内核 + LLM 外壳）。
 
 - LLM 可用：结构化输出路线（JSON），解析失败自动降级到模板
 - 无 LLM / 无 key：确定性模板路线，保证首周任务可演示
@@ -6,8 +6,8 @@
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
 import re
 from datetime import date, timedelta
@@ -48,20 +48,6 @@ _PLAN_PROMPT = """你是学习路线规划专家。根据用户目标，生成�
 用户目标：{goal}
 用户背景：{background}
 """
-
-
-def _extract_json(text: str) -> dict:
-    """从 LLM 输出中稳健提取 JSON（容忍 markdown 围栏/前后缀）。"""
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    # 提取最外层 { ... }
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON 对象")
-    return json.loads(text[start : end + 1])
 
 
 def _template_plan(goal: str) -> dict:
@@ -159,7 +145,7 @@ async def generate_plan(
                 ],
                 temperature=0.5,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
         except Exception as e:  # noqa: BLE001
             logger.warning("LLM 生成路线失败，降级模板: %s", e)
 

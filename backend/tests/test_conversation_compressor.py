@@ -21,7 +21,7 @@ def _messages(n: int, content: str = "内容x" * 30) -> list[dict]:
     ]
 
 
-# ── estimate_tokens（NextChat estimateTokenLength）──
+# ── estimate_tokens ──
 
 
 def test_estimate_tokens_ascii_letters():
@@ -101,7 +101,7 @@ def test_trim_history_empty():
     assert trim_history([], 100) == []
 
 
-# ── group_turns：工具对原子化（cherry-studio janitor groupIntoTurns）──
+# ── group_turns：工具对原子化 ──
 
 
 def test_group_turns_tool_pair_is_atomic():

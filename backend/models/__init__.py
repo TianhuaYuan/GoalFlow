@@ -5,9 +5,6 @@ from models.blindspot import BlindspotProfile
 from models.conversation import Conversation, ConversationAttachment, Message
 from models.learning_event import LearningEvent, LearningEvidence
 from models.intervention import InterventionProposal
-from models.identity import AuthSession, Membership, User, Workspace
-from models.assessment import AssessmentAttempt, AssessmentSession, QuestionPresentation
-from models.runtime import CapabilityInvocation, CapabilityJob, CapabilityJobEvent
 from models.outbox import OutboxMessage
 from models.learning_state import LearningStateSnapshot
 from models.interview import InterviewSession, InterviewTurn

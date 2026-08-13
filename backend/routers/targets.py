@@ -10,12 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.exceptions import AppError, NotFoundError
-from models.provider import LLMProvider
 from models.skill import SkillTopic
 from models.target import LearningPlan, LearningTarget, LearningTask, PlanStage
-from schemas.target import CalibrationApply, TargetCreate, TargetParse, TargetUpdate
-from services.llm.client import LLMClient
-from services.target_parser import parse_target_text
+from schemas.target import CalibrationApply, TargetCreate, TargetUpdate
 
 router = APIRouter(prefix="/targets")
 
@@ -197,19 +194,40 @@ def _calibrate_recommendations(target: LearningTarget, progress: dict) -> list[d
 @router.get("")
 async def list_targets(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(LearningTarget).order_by(LearningTarget.created_at))
-    return {"targets": [t.to_dict() for t in result.scalars()]}
+    targets = list(result.scalars())
 
+    # 聚合每个目标的平均掌握度（SkillTopic.plan_id → LearningPlan.target_id）
+    plan_target: dict[int, int] = {
+        pid: tid
+        for pid, tid in (await db.execute(select(LearningPlan.id, LearningPlan.target_id))).all()
+    }
+    mastery_by_plan: dict[int, float] = {}
+    if plan_target:
+        rows = (
+            await db.execute(
+                select(SkillTopic.plan_id, func.avg(SkillTopic.current_mastery))
+                .where(SkillTopic.plan_id.in_(plan_target.keys()))
+                .group_by(SkillTopic.plan_id)
+            )
+        ).all()
+        mastery_by_plan = {pid: round(float(avg), 3) for pid, avg in rows}
 
-@router.post("/parse")
-async def parse_target(body: TargetParse, db: AsyncSession = Depends(get_db)):
-    """自然语言建目标：从一句话提取标题/描述/期限（LLM，失败回退）。"""
-    llm_client: LLMClient | None = None
-    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = result.scalars().first()
-    if provider is not None:
-        llm_client = LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
-    parsed = await parse_target_text(body.text, llm_client)
-    return {"parsed": parsed, "used_llm": llm_client is not None}
+    # 同一目标下多计划取平均
+    target_plans: dict[int, list[float]] = {}
+    for plan_id, mastery in mastery_by_plan.items():
+        tid = plan_target.get(plan_id)
+        if tid is not None:
+            target_plans.setdefault(tid, []).append(mastery)
+    target_mastery: dict[int, float] = {
+        tid: round(sum(v) / len(v), 3) for tid, v in target_plans.items() if v
+    }
+
+    items = []
+    for t in targets:
+        d = t.to_dict()
+        d["avg_mastery"] = target_mastery.get(t.id)
+        items.append(d)
+    return {"targets": items}
 
 
 @router.get("/active")
@@ -261,19 +279,6 @@ async def delete_target(target_id: int, db: AsyncSession = Depends(get_db)):
     return {"ok": True}
 
 
-@router.post("/{target_id}/activate")
-async def activate_target(target_id: int, db: AsyncSession = Depends(get_db)):
-    target = await db.get(LearningTarget, target_id)
-    if target is None:
-        raise NotFoundError("目标不存在")
-    await _deactivate_others(db, keep_id=target_id)
-    target.is_active = True
-    target.status = "active"
-    await db.commit()
-    await db.refresh(target)
-    return target.to_dict()
-
-
 @router.get("/{target_id}/progress")
 async def target_progress(target_id: int, db: AsyncSession = Depends(get_db)):
     """目标进度快照：任务/阶段完成数、平均掌握度、剩余天数（校准的数据基础）。"""
@@ -301,7 +306,13 @@ async def apply_calibration(target_id: int, body: CalibrationApply, db: AsyncSes
         raise NotFoundError("目标不存在")
     value = (body.value or "").strip()
     if body.field == "deadline":
-        target.deadline = date.fromisoformat(value) if value else None
+        if value:
+            try:
+                target.deadline = date.fromisoformat(value)
+            except ValueError:
+                raise AppError(f"非法日期: {value}", status_code=400, error_code="invalid_field") from None
+        else:
+            target.deadline = None
     elif body.field == "acceptance_criteria":
         target.acceptance_criteria = value or None
     elif body.field == "title":

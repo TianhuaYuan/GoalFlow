@@ -1,4 +1,4 @@
-"""plan_gate：人类在环审批节点（自建，cr-agent 无此机制）。
+"""plan_gate：人类在环审批节点。
 
 - aggregate 后 `interrupt(payload)` 打断（payload 带计划摘要），图停在 awaiting_approval
 - resume 后 `_apply_decision` 幂等守卫：仅 `status=="draft"` 置 active

@@ -1,7 +1,7 @@
 """Cortex 端到端 smoke 脚本（开发用）：用 httpx 走完整旅程。
 
 用法：uv run python scripts/smoke.py
-要求：后端已在本机 8000 启动（uv run uvicorn main:app）
+要求：后端已在本机 8087 启动（uv run uvicorn main:app）
 """
 
 from __future__ import annotations
@@ -10,7 +10,9 @@ import sys
 
 import httpx
 
-BASE = "http://127.0.0.1:8000/api"
+from core.config import settings
+
+BASE = f"http://127.0.0.1:{settings.port}/api"
 
 
 def p(label: str, resp: httpx.Response) -> None:
@@ -36,8 +38,10 @@ def main() -> int:
             )
             p("创建 provider", created)
             provider_id = created.json()["id"]
+            has_provider = True
         else:
             provider_id = providers[0]["id"]
+            has_provider = True
 
         p("完成 onboarding", c.post(
             "/onboarding/complete",
@@ -54,7 +58,7 @@ def main() -> int:
         p("画像", c.get("/profile"))
 
         # 对话（需要真实 LLM key 才能成功；无 key 时预期 provider 级报错）
-        if providers:
+        if has_provider:
             conv = c.post("/conversations", json={}).json()["conversation"]
             p("创建会话", c.get(f"/conversations/{conv['id']}"))
             print("\n注意：对话/判卷等 LLM 调用需要真实可用的 provider key 才会成功。")

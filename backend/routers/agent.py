@@ -10,7 +10,7 @@ import logging
 import time
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +49,7 @@ def _run_to_dict(run: AgentRun) -> dict:
 
 
 @router.post("/run", status_code=201)
-async def create_run(body: AgentRunRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def create_run(body: AgentRunRequest, db: AsyncSession = Depends(get_db)):
     """启动一个 Agent 编排任务（后台执行，立即返回 run_id）。"""
     if body.intent not in INTENT_PLAN:
         raise AppError(f"未知 intent: {body.intent}", status_code=400, error_code="unknown_intent")
@@ -63,8 +63,7 @@ async def create_run(body: AgentRunRequest, request: Request, db: AsyncSession =
     await db.commit()
     await db.refresh(run)
 
-    actor = getattr(request.state, "actor", None)
-    start_run(run.id, run.thread_id, body.intent, body.context, llm_client, actor.workspace_id if actor else 1)
+    start_run(run.id, run.thread_id, body.intent, body.context, llm_client, 1)
     return {
         "run_id": run.id,
         "thread_id": run.thread_id,
@@ -154,7 +153,7 @@ async def stream_run(run_id: int, after: int = 0):
 
 
 @router.post("/runs/{run_id}/resume")
-async def resume(run_id: int, body: ResumeRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def resume(run_id: int, body: ResumeRequest, db: AsyncSession = Depends(get_db)):
     """续跑被 interrupt 暂停的 run（通用 resume，value 原样交给 interrupt 返回处）。"""
     run = await db.get(AgentRun, run_id)
     if run is None:
@@ -165,13 +164,12 @@ async def resume(run_id: int, body: ResumeRequest, request: Request, db: AsyncSe
     llm_client = await get_llm_client(db)
     if not await transition_run_status(run.id, ("awaiting_approval", "recoverable"), "running"):
         raise AppError("该运行已被其他请求恢复", status_code=409, error_code="resume_conflict")
-    actor = getattr(request.state, "actor", None)
-    resume_run(run.id, run.thread_id, run.intent, body.value, llm_client, actor.workspace_id if actor else 1)
+    resume_run(run.id, run.thread_id, run.intent, body.value, llm_client, 1)
     return {"ok": True, "run_id": run.id, "status": "running"}
 
 
 @router.post("/runs/{run_id}/approve")
-async def approve(run_id: int, body: ApproveRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def approve(run_id: int, body: ApproveRequest, db: AsyncSession = Depends(get_db)):
     """审批 plan_gate 的 interrupt（对齐 /plans/{id}/approve 的 draft→active 语义）。"""
     run = await db.get(AgentRun, run_id)
     if run is None:
@@ -182,8 +180,7 @@ async def approve(run_id: int, body: ApproveRequest, request: Request, db: Async
     llm_client = await get_llm_client(db)
     if not await transition_run_status(run.id, ("awaiting_approval",), "running"):
         raise AppError("该审批已被其他请求处理", status_code=409, error_code="approval_conflict")
-    actor = getattr(request.state, "actor", None)
-    resume_run(run.id, run.thread_id, run.intent, {"approved": body.approved, "note": body.note}, llm_client, actor.workspace_id if actor else 1)
+    resume_run(run.id, run.thread_id, run.intent, {"approved": body.approved, "note": body.note}, llm_client, 1)
     return {"ok": True, "run_id": run.id, "status": "running", "approved": body.approved}
 
 

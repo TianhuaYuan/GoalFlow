@@ -1,12 +1,12 @@
-"""Agent 编排公共工具（复制自 cr-agent backend/core/common.py 与 api/reviews.py，按 Cortex 适配）。
+"""Agent 编排公共工具。
 
-- `_sse_event` / `_is_user_node`：复制自 cr-agent api/reviews.py（SSE 事件流协议，~1KB 填充刷缓冲区）
-- `extract_json_array`：复制自 cr-agent core/common.py（LLM 输出 JSON 数组提取）
+- `_sse_event` / `_is_user_node`：SSE 事件流协议，~1KB 填充刷缓冲区
+- `extract_json_array`：LLM 输出 JSON 数组提取
 """
 import json
 import re
 
-# ── SSE 事件构造（精简自 cr-agent api/reviews.py _sse_event）────────────────
+# ── SSE 事件构造 ─────────────────────────────────────────────────────────
 
 def _sse_event(event: str, data: dict) -> str:
     """构造一条 SSE 事件（event: 行 + data: 行），填充到 ~1KB 触发浏览器缓冲区刷出。
@@ -34,7 +34,7 @@ def _is_user_node(name: str) -> bool:
     return True
 
 
-# ── JSON 数组提取（复制自 cr-agent core/common.py extract_json_array）────────
+# ── JSON 数组提取 ─────────────────────────────────────────────────────────
 
 def extract_json_array(text: str) -> list:
     """从 LLM 文本提取 JSON 数组。

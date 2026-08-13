@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 /* ---------- Web Speech API 语音输入 hook ----------
  * 原生浏览器 Web Speech API（SpeechRecognition），无第三方依赖。
- * 参考 MDN SpeechRecognition 指南：lang=zh-CN、interimResults=true、
+ * 配置 lang=zh-CN、interimResults=true、
  * continuous=false（单段语音，静音后自动结束）；TS 无内置类型，
  * 文件内定义最小 interface 规避 @types/dom-speech-recognition 依赖。
  * Chrome/Edge 走 webkitSpeechRecognition 前缀；Firefox/Safari 不支持时

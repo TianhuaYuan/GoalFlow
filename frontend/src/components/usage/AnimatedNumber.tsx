@@ -1,9 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 
 /* ---------- 数字滚动动画 ----------
- * 精简自 lobe-chat packages/shared-tool-ui/src/components/AnimatedNumber.tsx
- * （LobeHub Community License，纯 rAF + easeOutCubic 算法无版权问题）：
- * 值变化时 requestAnimationFrame 从旧值滚动到新值，首次挂载直接落定。 */
+ * 值变化时 requestAnimationFrame 从旧值滚动到新值，首次挂载直接落定。
+ * 纯 rAF + easeOutCubic 算法。（LobeHub Community License） */
 
 interface AnimatedNumberProps {
   /** 动画时长 ms，@default 500 */

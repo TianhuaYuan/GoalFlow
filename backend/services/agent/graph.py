@@ -1,11 +1,11 @@
-"""StateGraph 装配（复制自 cr-agent supervisor/graph.py，按 intent 静态装配）。
+"""StateGraph 装配（按 intent 静态装配）。
 
 图结构：START → 各 worker 并行 fan-out（LangGraph 自动并发兄弟节点）→ aggregate
 →（可选 plan_gate 打断）→ END。
 
-与 cr-agent 的差异：
+设计要点：
 - 去掉 decompose 动态路由——worker 集合由 INTENT_PLAN 静态决定（intent → workers）
-- 保留 `_trace_node` / `_make_worker_node` / `operator.add` 累加模式
+- 采用 `_trace_node` / `_make_worker_node` / `operator.add` 累加模式
 - aggregate 按 intent 组装 result（确定性聚合）
 """
 import functools
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 def _trace_node(name: str, fn):
-    """给节点函数包一层耗时日志（简化自 cr-agent _trace_node，去掉 tracing 依赖）。"""
+    """给节点函数包一层耗时日志。"""
     @functools.wraps(fn)
     async def wrapped(state):
         start = time.perf_counter()

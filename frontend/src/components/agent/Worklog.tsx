@@ -2,9 +2,8 @@ import { memo, useState, type ReactNode } from 'react'
 import { ToolCallCard, type ToolCallItem } from './ToolCallCard'
 
 /* ---------- Agent 工作日志（工具/活动卡片组） ----------
- * 分组折叠设计精简自 assistant-ui packages/ui/src/components/assistant-ui/tool-group.tsx（MIT）；
- * 卡片形态同 tool-fallback；事件矩阵灵感来自 hermes-webui messages.js _wireSSE 的
- * Compact Worklog / Transparent Stream 双模式——默认折叠成 "N 项活动"，展开逐条卡片。 */
+ * 事件按 parentId 组织成树；支持 Compact / Transparent 双模式——
+ * 默认折叠成 "N 项活动"，展开逐条卡片。（MIT） */
 
 interface WorklogProps {
   items: ToolCallItem[]

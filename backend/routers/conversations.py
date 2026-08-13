@@ -8,9 +8,9 @@ SSE 事件协议：
 所有事件统一携带 {seq, ts, epoch}（ts/seq/epoch reducer）：seq 单调递增、
 ts ISO 时间戳、epoch 本次流式连接代（连接开始生成），前端据此重组乱序/去重。
 
-上下文组装（AnythingLLM/Cline 参考）：system 注入顺序固定为
+上下文组装：system 注入顺序固定为
 画像（pinned）→ 薄弱点 → 知识库向量 → 历史引用源回填（fillSourceWindow）；
-历史压缩切分只在 turn 边界（cherry-studio janitor groupIntoTurns），不拆散工具对。
+历史压缩切分只在 turn 边界，不拆散工具对。
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ async def _attachment_context(
         for attachment, material in rows
     )
 
-# 错误分类 → 面向用户的中文提示（Cline 分层错误设计）
+# 错误分类 → 面向用户的中文提示
 _ERROR_HINT = {
     "auth": "API Key 无效或已过期，请到设置页检查",
     "rate_limit": "触发限流，请稍后再试",
@@ -128,7 +128,7 @@ def fill_source_window(
     n_docs: int = 3,
     current_results: list[dict] | None = None,
 ) -> list[dict]:
-    """历史引用源回填（移植自 anything-llm fillSourceWindow）。
+    """历史引用源回填。
 
     当前消息向量检索不足 n_docs 个片段时，用历史消息内容反向检索知识库，
     把历史中被引用的源文档片段回填进上下文窗口，去重（按 doc id）。
@@ -170,7 +170,6 @@ async def _build_system_prompt(
 ) -> str:
     """有上下文问答：注入画像（pinned）+ 薄弱点 + 知识库向量 + 历史引用源回填。
 
-    借鉴 AnythingLLM/Cline 的上下文组装顺序：固定画像 → 向量检索 → 历史。
     注入顺序固定：画像 → 薄弱点 → 知识库向量（相关学习资料）→ 历史引用源
     （fill_source_window 回填的历史中被引用片段）。
     """
@@ -206,7 +205,7 @@ async def _build_system_prompt(
     except Exception as e:  # noqa: BLE001
         logger.warning("注入知识库失败: %s", e)
 
-    # 4. 历史引用源回填（anything-llm fillSourceWindow）：历史中被引用的源片段
+    # 4. 历史引用源回填：历史中被引用的源片段
     try:
         backfill = fill_source_window(user_message, history=history, current_results=results)
         if backfill:
@@ -245,7 +244,7 @@ async def _find_provider(db: AsyncSession, ref: str) -> LLMProvider | None:
 async def _resolve_provider(db: AsyncSession, model_ref: str | None) -> tuple[LLMProvider, str]:
     """解析模型引用 → (provider, 实际模型名)。
 
-    支持 model@providerId 复合 key（移植自 NextChat getModelProvider）：
+    支持 model@providerId 复合 key：
     - 带 '@' 且 providerId 可解析时，用该 provider（不依赖 is_active 单选），
       实际模型名取复合 key 的 model 部分；
     - 无复合 key 或 providerId 解析不到时回退现有单选逻辑（is_active 唯一 provider）。
@@ -339,6 +338,7 @@ async def delete_conversation(conversation_id: int, db: AsyncSession = Depends(g
     await db.execute(
         delete(ConversationAttachment).where(ConversationAttachment.conversation_id == conversation_id)
     )
+    await db.execute(delete(Message).where(Message.conversation_id == conversation_id))
     await db.delete(conv)
     await db.commit()
     return {"ok": True}
@@ -486,14 +486,14 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
         system_prompt += f"\n\n--- Current conversation attachments ---\n{attachment_context}"
     hist_dicts = [{"role": m.role, "content": m.content} for m in history]
 
-    # 上下文压缩（AnythingLLM/Cline 参考）：历史超限 → 早期摘要化，只保留最近
-    # 切分只在 turn 边界（cherry-studio janitor groupIntoTurns），不拆散工具对/问答对
+    # 上下文压缩：历史超限 → 早期摘要化，只保留最近
+    # 切分只在 turn 边界，不拆散工具对/问答对
     summary = await compress_history(hist_dicts, client)
     if summary:
         system_prompt += f"\n\n{summary}"
         hist_dicts = slice_recent_turns(hist_dicts)
 
-    # 15/15/70 token 预算压缩（anything-llm cannonball）：system/history/user 分桶
+    # 15/15/70 token 预算压缩：system/history/user 分桶
     # system 15% / history 15% / user（当前问题）70%；超预算从中间双向删、优先保留最近
     system_budget, history_budget, user_budget = allocate_budget(DEFAULT_CONTEXT_WINDOW)
     system_prompt = trim_to_budget(system_prompt, system_budget)
@@ -546,7 +546,7 @@ async def chat(conversation_id: int, body: ChatRequest, db: AsyncSession = Depen
             logger.error("对话流式失败 conv=%s: %s", conversation_id, e, exc_info=True)
             assistant_msg.content = "".join(parts)
             await db.commit()
-            # 错误分类（Cline 分层错误设计）：error_type 供前端渲染专项提示
+            # 错误分类：error_type 供前端渲染专项提示
             error_type = classify_error(e).value
             hint = _ERROR_HINT.get(error_type, "生成失败")
             yield emit({"type": "error", "error_type": error_type, "message": f"{hint}：{e}"})

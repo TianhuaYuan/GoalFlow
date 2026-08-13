@@ -10,12 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
 from core.exceptions import NotFoundError
-from models.provider import LLMProvider
 from models.quiz import QuizAttempt, QuizQuestion
 from schemas.quiz import QuizAttemptSubmit, QuizGenerate
 from services.adaptive import apply_adaptive
-from services.llm.client import LLMClient
-from services.llm.usage import record_usage
+from services.llm.client import get_llm_client
 from services.learning_loop import record_intervention_evidence, record_learning_event, record_quiz_evidence
 from services.learning.projector import project_subject
 from services.learning.runtime import propose_for_event
@@ -27,44 +25,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/quiz")
 
 
-async def _get_llm_client(db: AsyncSession) -> LLMClient | None:
-    result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-    provider = result.scalars().first()
-    if provider is None:
-        return None
-    return LLMClient(base_url=provider.base_url, api_key=provider.api_key, model=provider.model)
-
-
-@router.get("/next")
-async def next_question(
-    topic: str | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-    """取一道还没做过的题（可按 topic）。"""
-    answered_ids = select(QuizAttempt.question_id)
-    stmt = select(QuizQuestion).where(QuizQuestion.id.not_in(answered_ids))
-    if topic:
-        stmt = stmt.where(QuizQuestion.topic == topic)
-    stmt = stmt.order_by(QuizQuestion.id).limit(1)
-    result = await db.execute(stmt)
-    q = result.scalars().first()
-    if q is None:
-        return {"question": None, "message": "没有待做的题目，可先为知识点生成题目"}
-    return {"question": q.to_dict(include_answer=False)}
-
-
 @router.post("/generate")
 async def generate(body: QuizGenerate, db: AsyncSession = Depends(get_db)):
     """为知识点生成题目（LLM，无 key 时模板）。"""
-    llm_client = await _get_llm_client(db)
+    llm_client = await get_llm_client(db)
     questions = await generate_questions(db, body.topic, body.count, llm_client)
-
-    if llm_client is not None:
-        try:
-            await record_usage(db, feature="出题", provider="llm", model=llm_client.model, prompt_tokens=0, completion_tokens=0)
-        except Exception:  # noqa: BLE001
-            pass
-
     return {"questions": [q.to_dict(include_answer=False) for q in questions]}
 
 
@@ -74,15 +39,13 @@ async def submit_attempt(body: QuizAttemptSubmit, request: Request, db: AsyncSes
     question = await db.get(QuizQuestion, body.question_id)
     if question is None:
         raise NotFoundError("题目不存在")
-    actor = getattr(request.state, "actor", None)
-    workspace_id = actor.workspace_id if actor else 1
     idempotency_key = request.headers.get("Idempotency-Key")
     if idempotency_key:
         existing = await db.scalar(select(QuizAttempt).where(QuizAttempt.idempotency_key == idempotency_key).limit(1))
         if existing is not None:
             return {"attempt_id": existing.id, "score": existing.score, "is_correct": existing.is_correct, "evaluated_by": existing.evaluated_by, "feedback": existing.judge_feedback, "score_points": [], "evidence_failures": [], "correct_answer": question.answer, "adaptive": None, "proposal_id": None}
 
-    llm_client = await _get_llm_client(db)
+    llm_client = await get_llm_client(db)
     result = await grade(question, body.user_answer, llm_client)
 
     attempt = QuizAttempt(
@@ -115,7 +78,7 @@ async def submit_attempt(body: QuizAttemptSubmit, request: Request, db: AsyncSes
         source="quiz",
         subject=question.topic,
         payload={"attempt_id": attempt.id, "question_id": question.id, "score": result.score},
-        workspace_id=workspace_id,
+        workspace_id=1,
         idempotency_key=request.headers.get("Idempotency-Key"),
     )
     await record_quiz_evidence(
@@ -136,8 +99,8 @@ async def submit_attempt(body: QuizAttemptSubmit, request: Request, db: AsyncSes
         )
     await db.commit()
 
-    await project_subject(db, workspace_id=workspace_id, subject=question.topic, event=event)
-    proposal = await propose_for_event(db, event, workspace_id=workspace_id)
+    await project_subject(db, workspace_id=1, subject=question.topic, event=event)
+    proposal = await propose_for_event(db, event, workspace_id=1)
     await db.commit()
 
     # 答错 → 自动入 FSRS 复习队列（错题生成为复习卡片）

@@ -143,7 +143,7 @@ async def test_feynman_evaluate_fallback(client):
 async def test_feynman_evaluate_with_llm(client, monkeypatch):
     """有 LLM 时费曼评估走证据化评分，掌握度联动。"""
     from tests.fakes import FakeLLMClient
-    import routers.feynman as feynman_router
+    import services.llm.client as llm_client_svc
 
     eval_json = (
         '{"score_points": [{"point": "准确定义", "quote": "web 框架", "score": 1, "max": 1},'
@@ -156,7 +156,7 @@ async def test_feynman_evaluate_with_llm(client, monkeypatch):
         return eval_json, LLMUsage(prompt_tokens=30, completion_tokens=20)
 
     monkeypatch.setattr(FakeLLMClient, "chat", fake_chat)
-    monkeypatch.setattr(feynman_router, "LLMClient", FakeLLMClient)
+    monkeypatch.setattr(llm_client_svc, "LLMClient", FakeLLMClient)
 
     await client.post(
         "/api/llm/providers",

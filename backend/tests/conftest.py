@@ -6,6 +6,7 @@ CORTEX_DATA_DIR 必须在 import app 前设置（core.config 模块级 settings 
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 
@@ -47,8 +48,20 @@ async def _reset_checkpointer():
     """每测试后关闭 checkpoint 单例（AsyncSqliteSaver 持 aiosqlite 连接绑定事件循环）。
 
     pytest-asyncio `function` 级循环：单例连接跨测试复用会报 "attached to a different loop"。
+    同时取消仍在运行的后台 Agent 任务（onboarding 会后台起 plan_generate），避免 event loop
+    关闭时 aiosqlite 连接线程尝试上报异常（"Event loop is closed"）。
     """
     yield
+    from services.agent.runner import ACTIVE_RUNS, cancel_run
+
+    for run_id in list(ACTIVE_RUNS):
+        task = ACTIVE_RUNS.get(run_id)
+        if task is not None and not task.done():
+            cancel_run(run_id)
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
     from services.agent.checkpointer import close_checkpointer
 
     await close_checkpointer()

@@ -1,7 +1,7 @@
-"""认知模式 MRI（Cortex 核心差异化，自研）。
+"""认知模式 MRI。
 
-跨概念聚类系统性错误 → 费曼 7 类缺口标签（借鉴 feynman-skill 的
-7 类缺口分类，作为盲区画像的底层标签体系）→ blindspot_profiles。
+跨概念聚类系统性错误 → 费曼 7 类缺口标签（7 类缺口分类，
+作为盲区画像的底层标签体系）→ blindspot_profiles。
 
 流程：
 1. 收集全部答错记录（score < 0.6）
@@ -27,7 +27,7 @@ from services.llm.client import LLMClient
 
 logger = logging.getLogger(__name__)
 
-# 费曼 7 类缺口（feynman-skill 体系）
+# 费曼 7 类缺口
 GAP_CATEGORIES: list[dict] = [
     {"key": "factual_error", "label": "事实错误", "desc": "对基本事实/概念表述有误"},
     {"key": "jargon_dodge", "label": "术语闪躲", "desc": "用术语堆砌绕开真正的理解"},
@@ -229,7 +229,7 @@ def profile_to_dict(p: BlindspotProfile) -> dict:
     }
 
 
-# ── 跨概念聚类关联（M5 核心差异化升级）──────────────────────────────
+# ── 跨概念聚类关联 ─────────────────────────────────────────────────────
 # 在逐条缺口分类（7 类，LLM 或 fallback）之上，由代码做跨概念聚类：
 # 聚合"不同主题中反复出现的同类缺口" → 识别跨概念认知模式
 # （哪个缺口模式在哪些主题反复出现）。纯确定性聚合，不新增 LLM 调用。
@@ -245,24 +245,6 @@ def cluster_cross_concept(classified: list[GappedAttempt]) -> list[dict]:
         按证据数降序。只含已有证据的类别。
     """
     return _cluster_gap_topic_records([(i.gap_key, i.attempt.topic) for i in classified])
-
-
-async def compute_cross_concept_patterns(db: AsyncSession) -> list[dict]:
-    """从盲区画像重算跨概念认知模式（画像融合）。
-
-    盲区画像 evidence 已持久化逐条分类结果（pattern_type × topic），
-    此处纯确定性聚类，不重新调用 LLM。
-    """
-    profiles = (await db.execute(select(BlindspotProfile))).scalars().all()
-    records: list[tuple[str, str]] = []
-    for p in profiles:
-        for e in (p.evidence or []):
-            if not isinstance(e, dict):
-                continue
-            topic = str(e.get("topic", "") or "").strip()
-            if topic:
-                records.append((p.pattern_type, topic))
-    return _cluster_gap_topic_records(records)
 
 
 def _cluster_gap_topic_records(records: list[tuple[str, str]]) -> list[dict]:

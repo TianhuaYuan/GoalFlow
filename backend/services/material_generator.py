@@ -4,10 +4,9 @@
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_object
 
-import json
 import logging
-import re
 
 from services.llm.client import LLMClient
 
@@ -18,18 +17,6 @@ _GEN_PROMPT = """为知识点「{topic}」写一份结构化的学习资料（�
 只输出 JSON，不要解释：
 {{"title": "资料标题", "content": "markdown 正文，500-800字", "sources": [{{"title": "资源名", "url": "链接"}}]}}
 """
-
-
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON")
-    return json.loads(text[start : end + 1])
 
 
 def _template_material(topic: str) -> dict:
@@ -66,7 +53,7 @@ async def generate_material(topic: str, llm_client: LLMClient | None) -> dict:
                 ],
                 temperature=0.6,
             )
-            data = _extract_json(content)
+            data = extract_json_object(content)
             return {
                 "title": str(data.get("title", topic)),
                 "content": str(data.get("content", "")),

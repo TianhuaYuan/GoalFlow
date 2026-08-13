@@ -24,7 +24,7 @@ class FsrsCard(WorkspaceScopedMixin, Base):
     due_date: Mapped[datetime] = mapped_column(DateTime, index=True)
     state: Mapped[int] = mapped_column(Integer, default=0)  # FSRS State: New=0/Learning=1/Review=2/Relearning=3
     last_review: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # 防回音调度（升级自 Feynman-Loop scheduling.py）：费曼讲回去后的上次原文 + 理解度。
+    # 防回音调度：记录费曼讲回去后的上次原文 + 理解度。
     # 用字符相似度检测"近逐字复读"，复读/过早复讲不延长间隔。
     last_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     understanding_level: Mapped[float | None] = mapped_column(Float, nullable=True)

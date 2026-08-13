@@ -4,10 +4,9 @@
 """
 
 from __future__ import annotations
+from services.llm.json_utils import extract_json_array
 
-import json
 import logging
-import re
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,18 +47,6 @@ def _template_questions(topic: str, count: int) -> list[dict]:
     ][:count]
 
 
-def _extract_json_array(text: str) -> list[dict]:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
-    start = text.find("[")
-    end = text.rfind("]")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("未找到 JSON 数组")
-    return json.loads(text[start : end + 1])
-
-
 async def generate_questions(
     db: AsyncSession,
     topic: str,
@@ -77,7 +64,7 @@ async def generate_questions(
                 ],
                 temperature=0.7,
             )
-            raw = _extract_json_array(content)
+            raw = extract_json_array(content)
         except Exception as e:  # noqa: BLE001
             logger.warning("LLM 出题失败，降级模板: %s", e)
             raw = _template_questions(topic, count)

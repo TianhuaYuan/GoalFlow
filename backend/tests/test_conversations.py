@@ -224,7 +224,7 @@ async def test_chat_with_unknown_provider_in_composite_key(client, monkeypatch):
 
 
 def test_parse_model_provider_split():
-    """parse_model_provider 移植 NextChat split(/@(?!.*@)/)：按最后一个 @ 切分。"""
+    """parse_model_provider：按最后一个 @ 切分（split(/@(?!.*@)/)）。"""
     from services.llm.client import parse_model_provider
 
     assert parse_model_provider("gpt-4@OpenAi") == ("gpt-4", "OpenAi")
@@ -236,7 +236,7 @@ def test_parse_model_provider_split():
     assert parse_model_provider("model@") == ("model", None)
 
 
-# ── fill_source_window：历史引用源回填（anything-llm fillSourceWindow）──
+# ── fill_source_window：历史引用源回填 ──
 
 
 def test_fill_source_window_backfills_from_history(monkeypatch):

@@ -1,6 +1,6 @@
 """BaseWorker — 编排 Worker 抽象基类（Template Method 模式）。
 
-精简自 cr-agent `services/workers/base.py`，按 Cortex 适配：
+设计要点：
 - 主流程 `run(context)` 是具体方法（build→execute→parse 模板），子类只设
   `role` + `system_prompt` 并实现 `_execute(db, context, events)`
 - `__init_subclass__` 类定义时校验 role/system_prompt 非空（漏设立即 TypeError）

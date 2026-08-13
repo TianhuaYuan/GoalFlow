@@ -24,9 +24,9 @@ interface Attachment {
   created_at: string | null
 }
 
-/* ---------- 推理态（<think>...</think>）解析：设计自 NextChat streamWithThink ---------- */
+/* ---------- 推理态（<think>...</think>）解析 ---------- */
 
-interface ThinkState {
+export interface ThinkState {
   pending: string // 尚未归类到正文/推理的缓冲（可能含未完成的标签前缀）
   mode: 'body' | 'think'
   thinking: string
@@ -44,9 +44,8 @@ function prefixKeepLen(s: string, token: string): number {
   return 0
 }
 
-/** 流式增量喂入 think 状态机：把 <think>...</think> 推理块与正文分离。
- *  设计自 NextChat streamWithThink 的标签切分逻辑（onmessage 内处理）。 */
-function feedThinkChunk(prev: ThinkState, delta: string): ThinkState {
+/** 流式增量喂入 think 状态机：把 <think>...</think> 推理块与正文分离。 */
+export function feedThinkChunk(prev: ThinkState, delta: string): ThinkState {
   const s = { ...prev }
   s.pending += delta
   for (;;) {
@@ -88,7 +87,7 @@ function feedThinkChunk(prev: ThinkState, delta: string): ThinkState {
 }
 
 /** 渲染已完成文本时一次性解析：抽离 <think>...</think> 推理块，正文去标签。 */
-function parseThink(text: string): { thinking: string; body: string } {
+export function parseThink(text: string): { thinking: string; body: string } {
   let thinking = ''
   let body = ''
   let mode: 'body' | 'think' = 'body'
@@ -160,9 +159,8 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
   const [deleteTarget, setDeleteTarget] = useState<Conv | null>(null)
   const [actionError, setActionError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  // 停止生成：AbortController 单例。多请求注册表抽象参考 NextChat ChatControllerPool
-  // （app/client/controller.ts，key=sessionId,messageId：add/stop/stopAll/hasPending）；
-  // 当前单会话单流（streaming 互斥，一次只跑一个连接），abortRef 单例已足够，保留现状。
+  // 停止生成：AbortController 单例。多请求场景需要注册表（key=sessionId,messageId：
+  // add/stop/stopAll/hasPending）；当前单会话单流（streaming 互斥，一次只跑一个连接），单例已足够。
   const abortRef = useRef<AbortController | null>(null)
   // SSE 乱序兜底（批次5 后端统一携带 seq/ts/epoch）：epoch 区分连接代，
   // 丢弃旧连接迟到事件；seq 单调校验丢弃乱序回退事件。
@@ -170,9 +168,9 @@ export default function ChatBox({ fullPage = false }: { fullPage?: boolean }) {
   const lastSeqRef = useRef(-1)
   const thinkState = useRef<ThinkState>({ ...EMPTY_THINK })
   const bootstrappedRef = useRef(false)
-  // rAF 打字机平滑（精简自 assistant-ui useSmooth）：只对"流式中"的正文平滑
+  // rAF 打字机平滑：只对"流式中"的正文平滑
   const smoothBody = useSmoothText(draftBody, streaming)
-  // 自动吸底 + 用户滚动锁定（精简自 lobe-chat useAutoScroll）
+  // 自动吸底 + 用户滚动锁定
   const { ref: bodyRef, handleScroll, resetScrollLock } = useAutoScroll<HTMLDivElement>({
     deps: [messages, smoothBody, draftThinking],
     enabled: open || fullPage,

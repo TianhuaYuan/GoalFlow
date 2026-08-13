@@ -1,4 +1,4 @@
-"""统一 LLM 抽象层（Cherry Studio/NextChat 同款思路）。
+"""统一 LLM 抽象层。
 
 所有 provider（DeepSeek/OpenAI/通义/Ollama）都是 OpenAI 兼容端点，
 用 AsyncOpenAI 一个 client 覆盖，仅 base_url/api_key/model 不同。
@@ -20,7 +20,7 @@ from core.config import settings
 from core.retry import RetryBudget, with_retry
 from models.provider import LLMProvider
 
-# 移植自 NextChat getModelProvider：`split(/@(?!.*@)/)` 按最后一个 @ 切分
+# `split(/@(?!.*@)/)` 按最后一个 @ 切分
 _MODEL_PROVIDER_SPLIT_RE = re.compile(r"@(?!.*@)")
 
 
@@ -31,7 +31,7 @@ async def get_llm_client(db: AsyncSession) -> LLMClient | None:
     - 无 active provider → 返回 None（调用方走各自确定性 fallback）
     - timeout 接 settings.llm_timeout_seconds（原内联实现丢失了该配置）
 
-    设计思路同 cr-agent core/llm.py get_chat_client：统一解析入口，worker/router 直接取用。
+    统一解析入口，worker/router 直接取用。
     """
     result = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
     provider = result.scalars().first()
@@ -46,7 +46,7 @@ async def get_llm_client(db: AsyncSession) -> LLMClient | None:
 
 
 def parse_model_provider(model_with_provider: str) -> tuple[str, str | None]:
-    """解析 model@providerId 复合 key（移植自 NextChat app/utils/model.ts getModelProvider）。
+    """解析 model@providerId 复合 key。
 
     按最后一个 `@` 切分（`split(/@(?!.*@)/)`）：
     - `"gpt-4@OpenAi"` → ("gpt-4", "OpenAi")

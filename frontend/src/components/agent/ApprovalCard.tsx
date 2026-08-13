@@ -2,9 +2,8 @@ import { useState } from 'react'
 import type { AgentSSEPayload } from '../../types'
 
 /* ---------- 审批卡（内嵌对话流） ----------
- * 呈现设计精简自 CopilotKit react-core/src/v2/hooks/use-interrupt.tsx（MIT）：
  * 审批卡作为活动消息就地渲染在流内（非弹窗），确认/拒绝序列化回灌 resume。
- * Cortex 后端已具备 plan_gate interrupt + /agent/runs/{id}/approve，本卡只做前端呈现。 */
+ * Cortex 后端已具备 plan_gate interrupt + /agent/runs/{id}/approve，本卡只做前端呈现。（MIT） */
 
 interface ApprovalCardProps {
   payload: AgentSSEPayload

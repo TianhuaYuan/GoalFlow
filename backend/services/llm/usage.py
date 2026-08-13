@@ -1,11 +1,11 @@
 """token 用量记录：按功能标签写 usage_records（token 透明的基础）。
 
-幂等去重（参考 lobe-chat UsageCounter 记账思路 + anything-llm 用量埋点）：
+幂等去重：
 每条记录携带 request_id，同一 request_id 不重复记账——调用方在重试/重放
 场景透传同一 request_id 即自动去重；缺省时服务端生成 uuid 保证每条唯一可溯。
 
 model 维度：记录时透传 provider/model，支撑 /api/usage/summary 的 by_model
-分模型明细（设计自 lobe-chat UsageCounter.accumulateLLM 的 byModel 记账）。
+分模型明细。
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ async def record_usage(
     """
     rid = request_id or uuid.uuid4().hex
 
-    # 幂等：先查后插（唯一索引兜底并发竞态，参考 lobe-chat UsageCounter 记账）
+    # 幂等：先查后插（唯一索引兜底并发竞态）
     existing = (
         await db.execute(select(UsageRecord).where(UsageRecord.request_id == rid))
     ).scalar_one_or_none()

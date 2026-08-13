@@ -16,7 +16,7 @@ class SkillTopic(WorkspaceScopedMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("learning_plans.id"), nullable=True)
-    name: Mapped[str] = mapped_column(String(128), index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     description: Mapped[str] = mapped_column(Text, default="")
     current_mastery: Mapped[float] = mapped_column(Float, default=0.0)  # 0-1
     adjust_reason: Mapped[str] = mapped_column(Text, default="")  # M4 回灌时记录原因

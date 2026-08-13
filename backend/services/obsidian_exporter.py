@@ -1,15 +1,15 @@
-"""Obsidian 库生成（借鉴 obsidian-knowledge-agent 的约定）。
+"""Obsidian 库生成。
 
 - frontmatter：tags 数组格式 + created ISO 日期
 - 双链：[[主题名]]，MOC 索引全部主题
 - 导航链：主题笔记按名称排序，footer 写 `← prev · next →`
 - 分单元：notes/_index.md 按首字母分组（MOC 式单元索引）
 - 分档：full（默认，rmtree 全量重建）/ small（增量，不删 vault 目录）/ capture（轻量快照）
-- 三区分离（借鉴 obsidian-knowledge-agent 的 ingestion-workflow + 约定）：
+- 三区分离：
   - raw/：用户原始材料（引用或占位，未整理）
   - curated/：整理后的主题笔记（只读 + curated 的目录标记/索引）
   - _index.md：库级索引（三区导航）
-  git diff 审批（人类在环，移植 obsidian-knowledge-agent 的 git diff 审批）：
+  git diff 审批（人类在环）：
   导出走「生成预览 diff → 人类审阅 → 批准才落盘 git / 放弃则还原」，vault/.git 维护基线。
 - 输出：{data_dir}/vault/（_index.md + MOC.md + notes/ + notes/_index.md + raw/ + curated/ + blindspots.md + mastery.md）
 """
@@ -52,7 +52,7 @@ def _bucket(name: str) -> str:
 
 
 def _nav_footer(name: str, topics: list[SkillTopic]) -> str:
-    """prev/next 导航链（借鉴 obsidian-knowledge-agent：`← prev · next →`）。
+    """prev/next 导航链（`← prev · next →`）。
 
     首主题只链向后，末主题只链向前；按当前全量列表顺序取相邻，重复导出幂等。
     """
@@ -253,7 +253,7 @@ def _write_vault_index(vault: Path, has_blindspots: bool) -> None:
     lines = [
         "# Cortex 知识库",
         "",
-        "> 三区分离（借鉴 obsidian-knowledge-agent）",
+        "> 三区分离",
         "> - **raw/** —— 用户原始材料（未整理，引用或占位）",
         "> - **curated/** —— 整理后的主题笔记（只读 + curated）",
         "> - 根目录 —— 学习地图 / 掌握度 / 盲区（跨区导航）",
@@ -275,7 +275,6 @@ def _write_vault_index(vault: Path, has_blindspots: bool) -> None:
 
 
 # ── git diff 审批（人类在环）─────────────────────────────────────────────
-# 移植自 obsidian-knowledge-agent 的 git diff 审批 + CopilotKit 审批卡形态：
 # 导出走「生成预览 diff → 人类审阅 → 批准才落盘 / 放弃则还原」。
 # vault/.git 里维护基线：preview 先把当前状态存档为基线再生成，审阅 staged diff 后
 # commit（批准）或 reset（放弃）。git 不在 PATH 时降级跳过（不阻塞导出）。
@@ -359,7 +358,7 @@ async def generate_vault(db: AsyncSession, tier: str = "full") -> Path:
       - small：  增量更新（不删 vault 目录，覆盖重写生成文件 + 清理失效主题/原始材料笔记）
       - capture：轻量快照（仅 MOC / 掌握度 / 主题笔记，无导航链与分单元索引）
 
-    三区分离（借鉴 obsidian-knowledge-agent）：raw/ 原始区 + curated/ 整理区 + 库级 _index.md，
+    三区分离：raw/ 原始区 + curated/ 整理区 + 库级 _index.md，
     只影响输出目录布局；git diff 审批见上方「git diff 审批」小节（full 重建保留 .git 基线）。
     """
     tier = tier if tier in TIERS else "full"

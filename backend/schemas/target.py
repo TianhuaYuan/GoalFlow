@@ -24,10 +24,6 @@ class TargetUpdate(BaseModel):
     is_active: bool | None = None
 
 
-class TargetParse(BaseModel):
-    text: str = Field(min_length=1, max_length=1000)
-
-
 class CalibrationApply(BaseModel):
     """应用一条校准建议：field 限定 deadline / acceptance_criteria / title。"""
 

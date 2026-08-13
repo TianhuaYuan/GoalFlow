@@ -1,10 +1,10 @@
-"""自适应闭环（M4 灵魂）：判卷结果 → 掌握度更新 → 弱项回灌任务加密。
+"""自适应闭环：判卷结果 → 掌握度更新 → 弱项回灌任务加密。
 
 规则全部确定性（不依赖 LLM）。掌握度更新用 BKT（贝叶斯知识追踪，
-移植自 tutor-mcp algorithms/bkt.go，见 services/bkt.py），替代线性步进：
+见 services/bkt.py），替代线性步进：
 - correct = score >= 0.6（沿用 0.6 弱项分界线）→ BKT 后验更新，无历史用 MIN_PRIOR 先验
-- **0.95 门控**：掌握度 ≥0.95 → status=mastered（tutor-mcp 的掌握度判定）
-- **时间衰减**：距上次答题超过 7 天，掌握度先衰减 10% 再做 BKT 更新（借鉴遗忘曲线概念）
+- **0.95 门控**：掌握度 ≥0.95 → status=mastered
+- **时间衰减**：距上次答题超过 7 天，掌握度先衰减 10% 再做 BKT 更新
 - **BKT 参数持久化**：技能 p_* 列（p_learn/p_forget/p_slip/p_guess）首次回灌后写回
 - weak 主题：相关未完成任务 importance+1（任务加密）
 """
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 PASS_THRESHOLD = 0.8
 WEAK_THRESHOLD = 0.6
-MASTERED_THRESHOLD = 0.95  # tutor-mcp 0.95 掌握度门控
+MASTERED_THRESHOLD = 0.95  # 掌握度门控
 DECAY_AFTER_DAYS = 7
 DECAY_FACTOR = 0.9
 
@@ -91,7 +91,7 @@ async def apply_adaptive(
         if gap_days >= DECAY_AFTER_DAYS:
             skill.current_mastery = round(skill.current_mastery * DECAY_FACTOR, 3)
 
-    # 1. BKT 掌握度更新（替代线性步进；移植自 tutor-mcp bkt.go）
+    # 1. BKT 掌握度更新（替代线性步进）
     #    无历史（mastery<=0）用 MIN_PRIOR 先验；correct 沿用 0.6 弱项分界线
     params = {name: _skill_param(skill, name, default) for name, default in _BKT_PARAMS}
     p_mastery = skill.current_mastery if skill.current_mastery > 0 else MIN_PRIOR
@@ -111,7 +111,7 @@ async def apply_adaptive(
         if getattr(skill, name, None) != effective:
             setattr(skill, name, effective)
 
-    # 2. 状态判定（tutor-mcp mastery_status 门控）
+    # 2. 状态判定（掌握度门控）
     if score < WEAK_THRESHOLD:
         skill.status = "weak"
         skill.adjust_reason = f"{source} 判卷得分 {score:.2f}，低于阈值 {WEAK_THRESHOLD}，判定为弱项"
