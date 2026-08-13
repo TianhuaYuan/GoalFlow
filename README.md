@@ -1,43 +1,43 @@
 # Cortex
 
-本地优先的自适应 AI 学习与面试教练：把测验、面试、复习沉淀为可追溯证据，识别跨概念认知盲区，生成下一步训练行动。
+本地优先的 AI 学习与面试教练。自测、模拟面试、复习调度都沉淀成可追溯的证据，用来识别跨概念的认知盲区，再生成下一步该练什么。
 
-## 设计思路
+## 为什么是本地优先
 
-市面上的学习工具要么单向喂资料（学完就忘），要么数据锁云端（换平台就归零）。Cortex 走第三条路：
+市面上的学习工具要么单向喂资料（学完就忘），要么数据锁在云端（换平台就归零）。Cortex 的做法：
 
-1. **数据主权**——所有数据在本地（`%APPDATA%/CareerCoach/`），可导出 Obsidian 库 / 备份 zip。
-2. **确定性内核 + LLM 外壳**——掌握度、调度、门控由确定性代码算；LLM 只产出内容与提案，不直接改状态。无 LLM 时全功能降级可用。
-3. **证据驱动**——每次学习动作产生事件 → 证据账本 → 状态投影 → 策略 → 干预提案 → 用户确认 → 任务。
+1. **数据在自己的机器上**。所有数据落在本地目录（Windows 下是 `%APPDATA%/CareerCoach/`），可以导出成 Obsidian 库或备份 zip。
+2. **确定性逻辑 + LLM 做内容**。掌握度、复习调度、门控这些涉及"算得准不准"的逻辑用确定性代码写死；LLM 只负责出题、评分、生成提案这类内容性工作，不直接改状态。即使没配 LLM key，核心功能也能降级用。
+3. **一切以证据为准**。每次学习动作记一个事件 → 进证据账本 → 投影出当前状态 → 策略引擎算下一步 → 生成干预提案 → 你确认 → 变成任务。不凭感觉推进。
 
 ## 功能
 
-| 模块 | 说明 |
+| 模块 | 做什么 |
 |---|---|
-| 目标与路线 | 目标 → 调研 → 计划生成（人类在环审批）→ 每日任务，含目标校准 |
-| 自测与复习 | AI 出题、证据化判卷（引用校验防放水）、BKT 掌握度、FSRS 复习调度 |
-| 认知盲区 | 错误作答聚类（费曼 7 类缺口），跨概念识别系统性盲区，迁移探针复测 |
-| 费曼讲回去 | 语音输入，证据化评估，防回音复习调度 |
-| 知识库 | 生成 / 导入 / 向量检索（ChromaDB 本地 ONNX），覆盖度识别 |
-| 能力图谱 | 从学习计划播种主题，React Flow 可视化掌握度与依赖 |
+| 目标与路线 | 定目标 → 自动调研 → 生成学习计划（需要你审批）→ 拆成每日任务 |
+| 自测与复习 | AI 出题、按证据判卷（防 AI 编引用放水）、BKT 算掌握度、FSRS 排复习 |
+| 认知盲区 | 把错题聚类成费曼的 7 类缺口，跨概念找系统性盲区，再用迁移题复测 |
+| 费曼讲回去 | 语音输入讲解，按证据评估，讲不清楚的自动排进复习 |
+| 知识库 | 生成/导入资料，ChromaDB 本地向量检索（ONNX 嵌入），识别覆盖盲区 |
+| 能力图谱 | 从学习计划播种主题，用 React Flow 可视化掌握度和依赖关系 |
 | 模拟面试 | 自适应追问，回答留痕进证据账本 |
-| 自动化 | 多 Agent 编排（计划/诊断/周报/导出），SSE 实时进度，人类审批 |
+| 自动化 | 多 Agent 编排（计划/盲区诊断/周报/导出），SSE 实时进度，审批后执行 |
 | 导出 | Obsidian 库（git diff 审批）、CSV/PDF 报告、全量备份 |
 
 ## 架构
 
 ```mermaid
 flowchart LR
-    subgraph Frontend[React 19 工作台]
+    subgraph Frontend[React 工作台]
         Chat[Chat SSE 对话]
         Studio[AgentStudio 自动化]
-        Pages[14 个功能页]
+        Pages[功能页面]
         Workbench[右侧学习工作台]
     end
 
     subgraph Backend[FastAPI + SQLite]
         LLM[统一 LLM 抽象<br/>retry + 熔断]
-        Agent[Agent 编排<br/>LangGraph 4 intent / 7 worker]
+        Agent[Agent 编排<br/>LangGraph: 4 intent × 7 worker]
         Runner[Agent 运行器<br/>DB 即事实源 + SSE 回放]
         Ledger[事件/证据账本<br/>21 种事件 + Outbox]
         Policy[确定性策略<br/>BKT / FSRS / 干预]
@@ -52,21 +52,21 @@ flowchart LR
     Export --> Ledger
 ```
 
+学习闭环：
+
 ```mermaid
 flowchart LR
-    subgraph 学习闭环
-        A[学习动作] --> B[LearningEvent]
-        B --> C[Evidence 账本]
-        C --> D[State 投影]
-        D --> E[策略引擎]
-        E --> F[干预提案]
-        F --> G{用户确认}
-        G -->|批准| H[任务 / 复习]
-        H --> A
-    end
+    A[学习动作] --> B[LearningEvent]
+    B --> C[Evidence 账本]
+    C --> D[State 投影]
+    D --> E[策略引擎]
+    E --> F[干预提案]
+    F --> G{你确认?}
+    G -->|批准| H[任务 / 复习]
+    H --> A
 ```
 
-### 分层
+代码分层：
 
 ```mermaid
 flowchart TB
@@ -107,9 +107,16 @@ npm install
 npm run dev
 ```
 
-浏览器打开 `http://localhost:5175`。
+打开 `http://localhost:5175`。
 
-### 演示数据
+首次使用：
+
+1. Settings 里配 LLM Provider（DeepSeek/OpenAI/通义/Ollama 都行，填 key 选模型）。
+2. Onboarding 填目标，比如"半年入门 AI Agent 开发"。
+3. 后台自动生成计划，去 AgentStudio 审批。
+4. 开始学：路线 → 自测 → 费曼 → MRI。
+
+想先看效果，可以播种演示数据：
 
 ```bash
 cd backend
@@ -117,19 +124,12 @@ uv run python -m scripts.seed_demo seed   # 播种
 uv run python -m scripts.seed_demo clear  # 清理（只删带 [demo] 标识的数据）
 ```
 
-### 首次使用
-
-1. Settings 配置 LLM Provider（填 key + 选模型，支持 DeepSeek/OpenAI/Qwen/Ollama）。
-2. Onboarding 填目标（如"半年入门 AI Agent 开发"）。
-3. 后台自动生成计划 → AgentStudio 审批。
-4. 开始学习：路线 → 自测 → 费曼 → MRI。
-
 ## 测试
 
 ```bash
 cd backend
 uv run pytest                    # 177 用例
-PYTHONIOENCODING=utf-8 uv run pytest -q   # Windows 下中文输出乱码时加前缀
+PYTHONIOENCODING=utf-8 uv run pytest -q   # Windows 中文输出乱码时加前缀
 
 cd frontend
 npm run typecheck                # 严格 TS 检查
@@ -154,12 +154,11 @@ frontend/
     hooks/     useAutoScroll / useSmoothText / useSpeechInput…
     theme/     主题切换
     api.ts     HTTP + SSE 消费
-vendor/      本地复用参考（第三方项目）
 ```
 
 ## 数据目录
 
-默认 `%APPDATA%/CareerCoach/`（Windows）或 `~/.config/CareerCoach`，可用 `CORTEX_DATA_DIR` 覆盖：
+默认 `%APPDATA%/CareerCoach`（Windows）或 `~/.config/CareerCoach`，可用 `CORTEX_DATA_DIR` 覆盖：
 
 ```text
 data/               app.db + checkpoints.db（LangGraph）
