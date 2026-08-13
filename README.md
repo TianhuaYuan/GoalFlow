@@ -220,7 +220,7 @@ cortex/
 │   │   ├── meta_coach.py   # Reflexion 自我进化
 │   │   ├── fsrs_service.py # FSRS 复习调度
 │   │   └── adaptive.py     # 自适应闭环
-│   └── tests/          # 156 测试
+│   └── tests/          # 187 用例 / 38 文件
 ├── frontend/
 │   └── src/
 │       ├── pages/      # 页面（Dashboard/AgentStudio/Roadmap/Quiz/Feynman…）

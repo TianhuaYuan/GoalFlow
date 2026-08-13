@@ -1,3 +1,5 @@
+> **状态：已归档（2026-08-13）**。本文为历史决策/过程文档，保留供演进上下文参考；当前实现以 `docs/ARCHITECTURE.md` 与最新源码为准。
+
 # 前端 UI 改造方案：对齐 Open WebUI
 
 > 目标：把 `career-coach-agent` 的前端视觉/交互语言改造到与 Open WebUI（v0.11.0）一致。

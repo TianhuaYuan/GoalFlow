@@ -1,26 +1,29 @@
-# Cortex 最终演示脚本
+# Cortex 演示脚本
 
-## 90 秒版本
+> 更新于 2026-08-13。基于最新前端路由（Chat `/`、Dashboard `/dashboard`、Agent Studio `/agent` 等）。
 
-1. 打开 Today，展示目标、待确认干预和今日行动。
-2. 进入 Interview，选择一个目标岗位与简历/JD。
-3. 完成三轮问题：首问来自岗位要求，追问来自上一轮 Evidence。
-4. 展示反馈：事实证据、能力判断、置信度、来源和下一步动作。
-5. 接受干预，返回 Today，看到新 Task。
-6. 完成 Task，打开 Progress，展示 Mastery/Blindspot/证据数量变化。
-7. 打开 Automation Runs，展示 Capability Job、成本、事件时间线和可恢复状态。
+---
 
-## 5 分钟版本
+## 90 秒版（核心链路）
 
-1. Settings 配置 BYOK Provider，展示 key 脱敏和模型预算。
-2. Materials 导入简历/JD，展示 ingestion 状态、来源和引用。
-3. Roadmap 展示可编辑计划版本、生成理由、审批和回滚。
-4. Interview 完成三轮自适应追问。
-5. Evidence 页面打开一条结论，回溯到 Attempt、LearningEvent、Capability version。
-6. 拒绝一次干预，展示原因记录；再次接受另一条干预。
-7. 中断一个 Job，刷新页面后从 JobEvent 恢复；重启后端后继续。
-8. Export 生成 manifest 和备份，展示 workspace 范围与恢复入口。
+1. **Chat `/`**：一句话演示对话流——提问后 SSE 流式打字机 + `<think>` 推理块折叠。
+2. **Dashboard `/dashboard`**：今日任务 + 目标进度 + 每日复盘 + 专注计时。
+3. **Interview `/interview`**：选主题 → 创建 session → 回答 → 证据化评分反馈（确定性 baseline）。
+4. **Quiz `/quiz`**：生成题目 → 作答 → 证据化判卷（得分点 + 引用）→ 掌握度更新。
+5. **Insights `/insights`**：运行 MRI → 盲区画像（费曼 7 类缺口）→ 迁移探针验证。
+6. **Agent Studio `/agent`**：启动一个 `mri` / `weekly_report` 运行 → 进度节点 + 工具卡 + SSE 事件流；展示 `plan_generate` 的**审批卡**（人类在环）。
+7. **Export `/export`**：Obsidian 预览 diff → 批准导出（git diff 审批）→ 数据主权。
+
+## 5 分钟版（深讲可靠性）
+
+1. **BYOK Provider**（Settings）：配置 provider（DeepSeek/OpenAI/Ollama），连接测试，说明 key 不落前端。
+2. **计划生成 + 审批**（Roadmap → `/agent` plan_generate）：展示 research → quality gate → planner → **PlanGate interrupt 审批卡**（批准/拒绝，draft→active 幂等）。
+3. **模拟面试**（Interview）：三轮自适应追问（证据不足 → 追问关键取舍；已有基础 → 验证迁移能力）。
+4. **证据回溯**：`GET /api/agent/runs/{id}` 事件链 + `learning_events/evidence` 审计——Attempt → LearningEvent → Evidence → State。
+5. **干预审批**（RightPanel）：策略出 proposal（如 transfer_probe）→ 批准创建任务。
+6. **故障恢复**：SSE 断连重连（`?after=` 补齐）；worker 重启 stale job → `recoverable` → retry。
+7. **数据主权**（Export）：Obsidian 三区导出 + git diff 审批；备份 zip；掌握度 CSV/PDF。
 
 ## 面试讲解主线
 
-重点讲“长期状态与可解释决策”：回答不是一次性生成报告，而是产生证据；证据更新状态；策略提出可确认干预；任务结果再产生新证据。Agent 只是受约束的能力执行器。
+「**长期状态 + 可解释决策**」：证据 → 状态投影 → 确定性策略 → 干预 → 新证据。Agent 只是**受约束的能力执行器**，不是决策者——这是与普通聊天 Demo 的本质区别。

@@ -1,3 +1,5 @@
+> **状态：已归档（2026-08-13）**。本文为历史决策/过程文档，保留供演进上下文参考；当前实现以 `docs/ARCHITECTURE.md` 与最新源码为准。
+
 # Cortex 秋招最终产品收尾 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` to implement this plan task-by-task. 用户要求不走 TDD，所有测试集中在 M9 执行；M0-M8 只做静态自检和接口契约核对。全部工作完成后只创建一次最终 commit，不 push，不添加 Co-authored-by。
