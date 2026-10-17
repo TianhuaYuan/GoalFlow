@@ -1,171 +1,142 @@
-# Cortex
+# GoalFlow · 自托管长期目标执行 AI Agent
 
-本地优先的 AI 学习与面试教练。自测、模拟面试、复习调度都沉淀成可追溯的证据，用来识别跨概念的认知盲区，再生成下一步该练什么。
+> 让长期目标在现实变化中继续可执行。
 
-## 为什么是本地优先
+GoalFlow 是一个基于 Docker 自托管的本地优先目标执行工作台。用户创建学习、健身等长期目标后，系统将目标拆解为带有依赖、时间约束和完成标准的任务，结合真实日历协调多个目标的时间冲突。在任务延期、日程变化或阶段结果未达标时，GoalFlow 只调整受影响的部分，持续维护一份能够执行的计划。
 
-市面上的学习工具要么单向喂资料（学完就忘），要么数据锁在云端（换平台就归零）。Cortex 的做法：
+项目围绕 **Goal / Plan / Task / Calendar / Evidence** 构建闭环：从目标规划与日历排程，到任务执行、结果验证和局部 Replanning。AI 负责理解目标、拆解任务和提出策略；规则校验与约束求解负责保障时间、依赖和容量等硬约束；重要变更由用户审阅和批准。
 
-1. **数据在自己的机器上**。所有数据落在本地目录（Windows 下是 `%APPDATA%/CareerCoach/`），可以导出成 Obsidian 库或备份 zip。
-2. **确定性逻辑 + LLM 做内容**。掌握度、复习调度、门控这些涉及"算得准不准"的逻辑用确定性代码写死；LLM 只负责出题、评分、生成提案这类内容性工作，不直接改状态。即使没配 LLM key，核心功能也能降级用。
-3. **一切以证据为准**。每次学习动作记一个事件 → 进证据账本 → 投影出当前状态 → 策略引擎算下一步 → 生成干预提案 → 你确认 → 变成任务。不凭感觉推进。
+## 为什么做 GoalFlow
 
-## 功能
+一次性生成的计划很容易在现实中失效：多个目标争夺同一段时间，突发日程挤占原有安排，任务延期后下游任务仍按旧计划推进，阶段结果不达标却没有触发策略调整。
 
-| 模块 | 做什么 |
-|---|---|
-| 目标与路线 | 定目标 → 自动调研 → 生成学习计划（需要你审批）→ 拆成每日任务 |
-| 自测与复习 | AI 出题、按证据判卷（防 AI 编引用放水）、BKT 算掌握度、FSRS 排复习 |
-| 认知盲区 | 把错题聚类成费曼的 7 类缺口，跨概念找系统性盲区，再用迁移题复测 |
-| 费曼讲回去 | 语音输入讲解，按证据评估，讲不清楚的自动排进复习 |
-| 知识库 | 生成/导入资料，ChromaDB 本地向量检索（ONNX 嵌入），识别覆盖盲区 |
-| 能力图谱 | 从学习计划播种主题，用 React Flow 可视化掌握度和依赖关系 |
-| 模拟面试 | 自适应追问，回答留痕进证据账本 |
-| 自动化 | 多 Agent 编排（计划/盲区诊断/周报/导出），SSE 实时进度，审批后执行 |
-| 导出 | Obsidian 库（git diff 审批）、CSV/PDF 报告、全量备份 |
+GoalFlow 将产品定位从一次性的 AI Planning Assistant 收敛为**持续维护可执行计划的长期目标执行工具**。计划既是生成结果，也是后续执行、反馈和调整的基准。每次变化都要明确：哪些任务受到影响、哪些既有安排必须保留、是否需要重新拆解目标。
 
-## 架构
+## 核心对象
 
-```mermaid
-flowchart LR
-    subgraph Frontend[React 工作台]
-        Chat[Chat SSE 对话]
-        Studio[AgentStudio 自动化]
-        Pages[功能页面]
-        Workbench[右侧学习工作台]
-    end
+| 对象 | 记录什么 | 在闭环中的作用 |
+| --- | --- | --- |
+| **Goal** | 目标、期限、优先级和完成标准 | 为规划与阶段复盘提供方向。 |
+| **Plan** | 阶段安排、计划版本和变更记录 | 保存当前可执行方案及其演进过程。 |
+| **Task** | 具体行动、预计耗时、依赖与状态 | 连接规划、日程和实际执行。 |
+| **Calendar** | 已有日程与可投入时间 | 约束多个目标对同一时间资源的竞争。 |
+| **Evidence** | 任务产出与阶段结果 | 判断任务是否完成、策略是否有效。 |
 
-    subgraph Backend[FastAPI + SQLite]
-        LLM[统一 LLM 抽象<br/>retry + 熔断]
-        Agent[Agent 编排<br/>LangGraph: 4 intent × 7 worker]
-        Runner[Agent 运行器<br/>DB 即事实源 + SSE 回放]
-        Ledger[事件/证据账本<br/>21 种事件 + Outbox]
-        Policy[确定性策略<br/>BKT / FSRS / 干预]
-        Export[导出<br/>Obsidian / CSV / PDF]
-    end
+这些对象共同构成长期状态：日历告诉系统何时能做，任务和依赖决定先做什么，Evidence 告诉系统做完后是否达到了目标。
 
-    Frontend -->|HTTP + SSE| Backend
-    LLM --> Agent
-    Agent --> Runner
-    Runner --> Ledger
-    Ledger --> Policy
-    Export --> Ledger
-```
+## 核心工作流
 
-学习闭环：
+1. **创建目标：** 用自然语言描述目标、期限、可投入时间和完成标准。
+2. **生成计划：** 根据目标领域与复杂度选择通用规划器或对应的 Goal Skill，生成任务、依赖关系、阶段节点和完成证据要求。
+3. **约束排程：** 将结构化计划转换为 Plan IR，校验后交给 OR-Tools，结合日历空闲时间、截止日期、任务依赖和每日负荷生成可行日程。
+4. **审阅并执行：** 展示候选方案与关键取舍，由用户确认重要变更；执行过程中记录任务状态和完成证据。
+5. **局部调整：** 任务延期、日历变化或阶段结果未达标时，定位受影响任务，保留已完成、已锁定和无关安排，仅调整必要部分。
+6. **复盘迭代：** 将完成结果、历史计划与阶段反馈用于后续规划，使计划随着现实情况持续更新。
+
+**示例：** 用户同时准备一项考试和每周健身。原定周三晚上的复习时间被临时会议占用后，GoalFlow 会检查复习任务的截止日期、后续依赖和其他可用时段，提出局部调整方案；已经完成的任务、用户锁定的健身安排和无关日程保持原样。若阶段测验结果未达标，系统才进一步考虑修改复习任务结构或学习策略。
 
 ```mermaid
 flowchart LR
-    A[学习动作] --> B[LearningEvent]
-    B --> C[Evidence 账本]
-    C --> D[State 投影]
-    D --> E[策略引擎]
-    E --> F[干预提案]
-    F --> G{你确认?}
-    G -->|批准| H[任务 / 复习]
-    H --> A
+    G[Goal<br/>目标与完成标准] --> P[Plan<br/>结构化计划]
+    P --> T[Task<br/>任务与依赖]
+    C[Calendar<br/>真实日程与可用时间] --> S[约束排程]
+    T --> S
+    S --> X[执行与反馈]
+    X --> E[Evidence<br/>完成证据]
+    E --> R[局部 Replanning]
+    C --> R
+    R --> P
 ```
 
-代码分层：
+## AI 与确定性规则的分工
+
+| 环节 | 主要方式 | 原因 |
+| --- | --- | --- |
+| 理解目标、识别领域与拆解任务 | Agent 与 Goal Skill | 需要处理自然语言、领域知识和多种可行策略。 |
+| 统一任务、依赖和时间要求 | Plan IR 与结构校验 | 让不同领域的规划结果进入同一套后续流程。 |
+| 检查日历、截止日期、依赖和每日负荷 | 规则校验与 OR-Tools | 硬约束需要确定性的判断与求解。 |
+| 处理执行反馈和计划变更 | 事件驱动的局部 Replanning | 只重算受影响范围，降低对既有计划的扰动。 |
+| 写入外部日历 | 审批、幂等与结果验证 | 防止重复写入、并发覆盖和未经确认的高风险修改。 |
+
+## 关键设计
+
+### 自适应 Agent 编排与 Goal Skill
+
+GoalFlow 使用 **Adaptive Multi-Agent + Goal Skill** 机制。目标路由先依据领域和复杂度判断任务需求：简单目标由通用规划器处理，需要领域知识时才调用对应 Worker 和 Goal Skill，避免固定运行所有 Agent。
+
+Goal Skill 采用统一协议封装领域规划规则、任务约束与完成标准。学习、健身等领域能力可以复用同一条目标规划、结构校验、排程和执行反馈流程。领域 Worker 提供适合该目标的任务结构与策略，再交由核心约束排程处理。
+
+在多领域目标评测中，路由准确率达到 **94.0%**；相较固定调用全部 Worker，平均模型调用从 **4.1 次降至 2.8 次/计划**。
+
+### Plan IR 与确定性约束排程
+
+Agent 生成的任务、依赖和时间要求先转换为统一的 **Plan IR（计划中间表示）**。Plan IR 将自然语言规划结果变成可校验、可排程、可比较的结构化输入，再编译为 OR-Tools 约束模型。
+
+排程统一处理多个目标对时间资源的竞争，并校验日历冲突、截止日期、任务先后顺序和每日可用容量。LLM 负责目标理解与任务拆解；规则和求解器负责判断计划在现实日程中能否成立。相较 LLM-only 排程，可行计划率从 **76.0% 提升至 96.0%**，正式计划的硬约束违规率保持为 **0**。
+
+### 事件驱动的局部 Replanning
+
+任务延期、日历变化和阶段结果未达标都会转化为计划变更事件。系统沿任务依赖关系定位受影响范围，冻结已完成任务、用户锁定任务和无关安排，然后在受影响区域内重新求解。
+
+时间变化优先直接重新排程；只有任务结构或阶段策略需要改变时，才重新调用对应的 Goal Skill 或 Worker。候选方案会说明调整原因与变化范围，供用户审阅。该机制将 Replanning 成功率从 **77.5% 提升至 92.5%**，平均计划扰动率从 **41.6% 降至 17.9%**。
+
+| 变化类型 | 优先处理方式 | 何时调用领域 Worker |
+| --- | --- | --- |
+| 日历新增安排或可用时间变化 | 保留任务结构，重新求解受影响任务的时间。 | 通常无需调用。 |
+| 任务延期 | 检查下游依赖与截止日期，局部重新排程。 | 延期使原有任务方案失效时调用。 |
+| 阶段结果未达标 | 根据 Evidence 评估阶段策略与后续任务。 | 需要重新拆解任务或调整领域策略时调用。 |
+
+### 审批、幂等与异常恢复
+
+对日历等外部操作，GoalFlow 在执行前检查当前状态与计划版本，展示待执行变更并对高风险操作取得用户审批；执行时使用幂等控制，完成后验证结果，避免重试造成重复写入或并发覆盖。故障注入评测的 **100 个测试用例中，重复 Calendar 写入 0 次**。
+
+PostgreSQL 持久化目标、任务、日历关联、完成证据和计划版本；LangGraph Checkpoint 保存 Agent 的长期运行进度。模型超时、服务重启或工具调用失败后，系统保留当前有效计划，并从已保存的安全状态继续执行。
+
+## 技术架构
 
 ```mermaid
 flowchart TB
-    subgraph core[core/ 基础设施]
-        config[配置] --> db[SQLAlchemy async + SQLite WAL]
-        db --> mig[版本化迁移 ensure_schema]
-    end
-    subgraph services[services/ 业务层]
-        llm[llm/ 统一 LLM 抽象]
-        agent[agent/ 多 Agent 编排]
-        learning[learning/ 事件闭环]
-        algorithms[学习算法<br/>bkt / fsrs / mri / meta_coach]
-        rag[rag/ ChromaDB 向量索引]
-    end
-    subgraph routers[routers/ API]
-        r1[agent / conversations / quiz]
-        r2[plans / targets / tasks / revision]
-        r3[interview / feynman / materials]
-        r4[blindspots / skills / export / stats]
-    end
-    core --> services
-    services --> routers
+    UI[GoalFlow 工作台] --> API[FastAPI<br/>目标、计划与执行接口]
+    API --> DB[(PostgreSQL<br/>业务状态与计划版本)]
+    API --> LG[LangGraph<br/>Agent 编排与 Checkpoint]
+    LG --> RT[目标路由]
+    RT --> GP[通用规划器]
+    RT --> GS[Goal Skill / 领域 Worker]
+    GP --> IR[Plan IR<br/>结构校验]
+    GS --> IR
+    IR --> OPT[OR-Tools<br/>约束排程]
+    OPT --> API
+    API --> CAL[Calendar<br/>读取、审批与写入]
+    API --> EV[Evidence<br/>执行反馈与完成验证]
+    CAL --> RE[变更事件 / 局部 Replanning]
+    EV --> RE
+    RE --> LG
 ```
 
-## 快速开始
+| 技术 | 用途 |
+| --- | --- |
+| Python / FastAPI | 业务接口、计划管理和 Agent 工作流服务。 |
+| LangGraph | 多步骤 Agent 编排、状态流转与 Checkpoint。 |
+| PostgreSQL | 目标、任务、完成证据、计划版本和运行状态持久化。 |
+| OR-Tools | 日历、依赖、截止日期和负荷等约束的确定性求解。 |
+| Docker Compose | 本地优先的自托管部署。 |
 
-前置：Python 3.12+、Node 18+、[uv](https://docs.astral.sh/uv/)。
+## 评测结果
 
-```bash
-# 后端（127.0.0.1:8087）
-cd backend
-uv sync
-uv run uvicorn main:app --port 8087 --reload
+评测覆盖规划可行性、路由与模型调用、局部调整、响应时延、成本及工具执行可靠性。除计划质量外，也关注现实变化后能否保留用户既有安排，以及外部操作失败时能否安全恢复。
 
-# 前端（127.0.0.1:5175，/api 代理到后端）
-cd frontend
-npm install
-npm run dev
-```
+| 指标 | 对照方案 | GoalFlow |
+| --- | ---: | ---: |
+| 多领域路由准确率 | — | **94.0%** |
+| 平均模型调用 | 4.1 次/计划 | **2.8 次/计划** |
+| 可行计划率 | 76.0%（LLM-only 排程） | **96.0%** |
+| 正式计划硬约束违规率 | — | **0** |
+| Replanning 成功率 | 77.5% | **92.5%** |
+| 平均计划扰动率 | 41.6% | **17.9%** |
+| 重复 Calendar 写入 | — | **0/100 个故障注入用例** |
 
-打开 `http://localhost:5175`。
+其中，可行计划率关注排程结果能否满足全部硬约束；计划扰动率关注一次调整对既有安排的影响；工具可靠性通过模型超时、服务重启、重复请求和写入失败等故障情境检查。评测不仅衡量生成质量，也衡量计划能否持续执行，以及变更是否可控。
 
-可选：不依赖 Settings 界面的话，可复制 `.env.example` 为 `backend/.env` 用环境变量预设配置（端口、LLM Provider、token 预算等）；不配置时全部走默认值，数据落在本地目录。
+## 技术栈
 
-首次使用：
-
-1. Settings 里配 LLM Provider（DeepSeek/OpenAI/通义/Ollama 都行，填 key 选模型）。
-2. Onboarding 填目标，比如"半年入门 AI Agent 开发"。
-3. 后台自动生成计划，去 AgentStudio 审批。
-4. 开始学：路线 → 自测 → 费曼 → MRI。
-
-想先看效果，可以播种演示数据：
-
-```bash
-cd backend
-uv run python -m scripts.seed_demo seed   # 播种
-uv run python -m scripts.seed_demo clear  # 清理（只删带 [demo] 标识的数据）
-```
-
-## 测试
-
-```bash
-cd backend
-uv run pytest                    # 177 用例
-PYTHONIOENCODING=utf-8 uv run pytest -q   # Windows 中文输出乱码时加前缀
-
-cd frontend
-npm run typecheck                # 严格 TS 检查
-npm test                         # vitest（11 用例）
-```
-
-## 项目结构
-
-```text
-backend/
-  core/      配置、数据库、版本化迁移、熔断重试、中间件
-  models/    SQLAlchemy 模型（33 张表）
-  schemas/   Pydantic 契约
-  routers/   24 个 API 路由
-  services/  业务层（agent 编排 / learning 闭环 / 学习算法 / llm / rag）
-  scripts/   冒烟、评测、演示数据
-  tests/     177 用例
-frontend/
-  src/
-    pages/     14 个页面
-    components/ 组件（ChatBox / AgentStudio 工具卡 / 审批卡…）
-    hooks/     useAutoScroll / useSmoothText / useSpeechInput…
-    theme/     主题切换
-    api.ts     HTTP + SSE 消费
-```
-
-## 数据目录
-
-默认 `%APPDATA%/CareerCoach`（Windows）或 `~/.config/CareerCoach`，可用 `CORTEX_DATA_DIR` 覆盖：
-
-```text
-data/               app.db + checkpoints.db（LangGraph）
-knowledge/          资料 + ChromaDB 索引
-uploads/            附件
-vault/              Obsidian 导出库（含 git 基线）
-exports/            备份 zip / CSV / PDF
-```
+**Python · LangGraph · FastAPI · PostgreSQL · OR-Tools · Docker Compose**
